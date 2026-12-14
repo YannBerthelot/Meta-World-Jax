@@ -22,7 +22,10 @@ from metaworld_mjx.utils import reward as reward_utils
 class SawyerPickOutOfHoleEnvV3(SawyerXYZEnv):
     """Pick a puck out of a hole and place it at a goal (pick-out-of-hole-v3)."""
 
-    TARGET_RADIUS = 0.02
+    # Meta-World's class defines _TARGET_RADIUS = 0.02 but its reward reads
+    # self.TARGET_RADIUS, which it inherits from SawyerXYZEnv: 0.05
+    # (sawyer_pick_out_of_hole_v3.py:16 and :198, sawyer_xyz_env.py:156).
+    TARGET_RADIUS = 0.05
 
     def __init__(self, config: SawyerXYZConfig | None = None):
         super().__init__(config)
