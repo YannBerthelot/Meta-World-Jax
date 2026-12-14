@@ -389,8 +389,11 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
             ("episode", compare(reference, episode, model, moved, loaded=False)),
             ("derived", compare(intended_leaves, port_leaves, model, {}, loaded=False)),
         ):
-            # Fields Warp does not carry are listed by name only, to keep rows small.
+            # Fields Warp does not carry are listed by name, and with the names of
+            # Warp's own fields only on a task's first reset: the model's layout
+            # does not change with the reset vector.
             absent = [d for d in found if d["class"] == "absent"]
+            first = i == 0
             differences = [d for d in found if d["class"] != "absent"]
             rows.append(
                 {
@@ -407,12 +410,14 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
                     "differences": differences,
                     "absent_zero": sum(d["note"] == "zero or empty" for d in absent),
                     "absent_nonzero": [
-                        d["field"] for d in absent if d["note"] != "zero or empty"
+                        d["field"]
+                        for d in absent
+                        if d["note"] != "zero or empty" and first
                     ],
                     "fields_compared": len(
                         reference if name != "derived" else intended_leaves
                     ),
-                    "unmatched": unmatched if name == "derived" else [],
+                    "unmatched": unmatched if name == "derived" and first else [],
                     "commit": _commit(),
                     **_environment(),
                 }
