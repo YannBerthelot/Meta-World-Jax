@@ -35,6 +35,21 @@ SLICES = {
 }
 
 
+def _commit() -> str:
+    """The checked-out commit, recorded with each result (``dirty`` if edited)."""
+    import subprocess
+
+    try:
+        rev = subprocess.run(
+            ["git", "describe", "--always", "--dirty"],
+            capture_output=True, text=True, check=True,
+            cwd=__file__.rsplit("/", 2)[0],
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        rev = "unknown"
+    return rev
+
+
 def reference_states(task: str, episodes: int, steps: int, every: int, seed: int):
     import metaworld.env_dict as env_dict
     import metaworld.policies as policies
@@ -143,6 +158,7 @@ def main() -> None:
         summary = {
             "task": arguments.task,
             "config": name,
+            "commit": _commit(),
             "states": n,
             "reset_obs_gap_max": max(reset_gaps),
             "obs_gap_max": {k: max(g[k] for g in gaps) for k in SLICES},

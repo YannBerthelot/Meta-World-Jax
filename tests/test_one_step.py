@@ -12,10 +12,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from one_step import reference_states
 
 from metaworld_mjx import make
 from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig
+from one_step import reference_states
 
 TASKS = ["assembly-v3", "pick-place-v3", "peg-insert-side-v3"]
 

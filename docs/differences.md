@@ -55,6 +55,13 @@ the CPU, slowly, which the checks use where no GPU is at hand.
   that move such a body at reset (a peg, a shelf, a goal wall) would collide
   where it was. `StaticGeoms.refresh` recomputes those poses after each reset.
 
+## Unexplained
+
+- **dial-turn-v3's expert succeeds later**: median 102 steps against 72, with
+  the same success rate. One step from Meta-World's states gives its values
+  (reward gap 3e-4 at the median), so the difference builds up along the
+  episode. **Open.**
+
 ## Solver
 
 Meta-World's models ask for Newton's solver with 50 iterations, 50 line-search
@@ -76,12 +83,24 @@ warm start, Newton converges well within 6 iterations).
   settles about a hundredth of a millimetre elsewhere; the port measures that
   offset once, with C MuJoCo, when the task is built, and adds it. This is the
   only place where C MuJoCo runs, and only at construction.
+- **Reset vectors as Meta-World's benchmarks use them.** Meta-World's reset
+  runs the task's reset twice. With a frozen vector (`set_task`, as in every
+  MT and ML benchmark) both runs place the same task. Unfrozen, the two runs
+  draw two vectors, and dial-turn-v3 keeps its push point from the first. The
+  port, and the checks, follow the frozen behaviour.
 - **peg-unplug-side-v3.** Meta-World's reset runs the task's reset twice and
   leaves the plug spinning from the first; Warp does not reproduce that
   angular velocity (up to 7 rad/s at reset). Positions match.
 
 ## Rewards and info
 
+- **stick-push-v3's success needs the gripper to touch the stick.** Meta-World
+  counts success only while both pads push on the stick (`touching_main_object`,
+  from the contacts' constraint forces) with the gripper open and the stick
+  lifted. The port tests that the gripper is within 2 cm of the stick instead.
+  **Open**: MuJoCo Warp keeps one contact buffer for all the environments
+  stepped at once, so the same test needs the environment's index inside the
+  step. Its effect is measured in checks.md.
 - **`grasp_success`** is a diagnostic in `info`, used by neither the reward
   nor success. On many tasks Meta-World's includes a contact query
   (`touching_main_object`) that the port leaves out, and on soccer-v3,
@@ -94,7 +113,24 @@ warm start, Newton converges well within 6 iterations).
 
 ## Fixed in this fork
 
-- **assembly-v3 measured success at the wrong point** (fixed in 8616f88).
+- **Object quaternions' sign** (fixed in 5c4e3e9). Meta-World converts
+  rotation matrices with SciPy, which makes the component matching the
+  largest of the trace and the diagonal positive; the port always made w
+  positive. Same rotation, different numbers in the observation (up to 2;
+  soccer's rolling ball, 1.5).
+- **The stick's orientation, stick-push and stick-pull** (fixed in 97135c0).
+  The port looked up a geom named "stick", which does not exist; index -1
+  read a static geom, so the observed stick never turned (gap 0.12).
+- **Pads' "initial" positions** (fixed in cad2b71). Meta-World's
+  `init_left_pad` and `init_right_pad` are views into `data.xpos`, stored once
+  when the environment is built, so they always hold the pads' current
+  positions. Six tasks' rewards read them (pick-place, push-back, soccer,
+  sweep, sweep-into, door-lock); the port used the positions at reset. On
+  sweep-into, after the puck entered the hole, rewards differed by 1.4.
+- **soccer-v3's success** (fixed in 10b9cb8) read the x-scaled distance of the
+  reward; Meta-World's reads the plain distance. The success flag disagreed in
+  7 of 20 states.
+- **assembly-v3 measured success at the wrong point** (fixed in 8db3b1e).
   Meta-World measures placement and success at the nut's centre (site
   `RoundNut`); the port used the handle (site `RoundNut-8`), 13 cm away. One
   step from Meta-World's states disagreed on the success flag in 43 of 80

@@ -45,6 +45,21 @@ CONFIGS = {
 }
 
 
+def _commit() -> str:
+    """The checked-out commit, recorded with each result (``dirty`` if edited)."""
+    import subprocess
+
+    try:
+        rev = subprocess.run(
+            ["git", "describe", "--always", "--dirty"],
+            capture_output=True, text=True, check=True,
+            cwd=__file__.rsplit("/", 2)[0],
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        rev = "unknown"
+    return rev
+
+
 def wilson(successes: int, n: int, z: float = 1.645) -> tuple[float, float]:
     p = successes / n
     centre = (p + z * z / (2 * n)) / (1 + z * z / n)
@@ -176,6 +191,7 @@ def main() -> None:
         row = {
             "task": arguments.task,
             "config": name,
+            "commit": _commit(),
             "steps": arguments.steps,
             "seed": arguments.seed,
             "metaworld": reference,

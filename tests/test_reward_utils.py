@@ -7,7 +7,13 @@ from metaworld.utils import reward_utils as reference
 
 from metaworld_mjx.utils import reward as ours
 
-jax.config.update("jax_enable_x64", True)
+
+@pytest.fixture(autouse=True)
+def float64():
+    # Meta-World computes in float64; only these tests switch JAX to it (the
+    # physics, on MuJoCo Warp, is float32 only).
+    with jax.enable_x64(True):
+        yield
 
 SIGMOIDS = [
     "gaussian",
