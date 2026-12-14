@@ -1,4 +1,5 @@
-"""The benchmarks draw Meta-World's goals.
+"""The benchmarks draw Meta-World's goals, show or hide them as Meta-World does,
+and end ML test episodes at success.
 
 The oracle is Meta-World 3.0.0:
 
@@ -8,14 +9,27 @@ The oracle is Meta-World 3.0.0:
   ``reset_model``'s rejection loop until accepted (e.g. sawyer_reach_v3.py:127).
   The port draws with its own JAX generator, so a seed gives Meta-World's
   distribution, not its vectors. Every vector must lie in the reset space and
-  be one Meta-World's own loop accepts.
+  be one Meta-World's own loop accepts, and the port's draws and Meta-World's
+  must come from one distribution.
+- MT benchmarks are goal-visible (``_MT_OVERRIDE``: the last three of the 39
+  observation entries are the goal) and ML benchmarks goal-hidden
+  (``_ML_OVERRIDE``: zeros there).
 - ML1 draws its test goals with ``seed + 1``: other goals than its train goals.
+- ``make_ml_envs_test`` ends an episode at success
+  (``AutoTerminateOnSuccessWrapper``: ``terminated = info["success"] == 1.0``),
+  and gymnasium's same-step autoreset then returns the reset observation.
 """
 
+import functools
+
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy import stats
 
 from metaworld_mjx import mt_benchmarks as mb
+from metaworld_mjx.env_dict import ENV_CLS_MAP
 
 #: One task per way the port draws a reset vector, so that each sampler and
 #: each of Meta-World's rejection rules is met in the default run.
@@ -35,6 +49,12 @@ SAMPLERS = [
 #: a draw may pass a bound by half a float32 ulp: under 6e-8 for |x| <= 1.5.
 BOUND_TOLERANCE = 1e-7
 
+#: Per comparison in the two-sample tests. The full sweep makes about 250
+#: (50 tasks, 3 or 6 entries and the object-goal distance), so the chance that
+#: any fails for draws from one distribution is under 0.3% (Bonferroni); the
+#: seeds are fixed, so the outcome is too.
+ALPHA = 1e-5
+
 
 def metaworld_env(task: str, seed: int):
     """Meta-World's environment as ``_make_tasks`` sets it up, drawing from its
@@ -47,6 +67,18 @@ def metaworld_env(task: str, seed: int):
     env.seeded_rand_vec = True
     env.seed(seed)
     return env
+
+
+def metaworld_draws(task: str, n: int, seed: int) -> np.ndarray:
+    """``n`` reset vectors drawn as ``_make_tasks`` draws them: one unfrozen
+    reset each, keeping ``_last_rand_vec``."""
+    env = metaworld_env(task, seed)
+    vectors = []
+    for _ in range(n):
+        env.reset()
+        vectors.append(env._last_rand_vec.copy())
+    env.close()
+    return np.array(vectors)
 
 
 class _DrawnAgain(Exception):
@@ -117,6 +149,27 @@ def check_accepted(task: str, vectors: np.ndarray) -> None:
     assert refused.size == 0, (task, vectors[refused])
 
 
+def check_same_distribution(task: str, n: int, seed: int) -> None:
+    ours = port_draws(task, n, seed)
+    theirs = metaworld_draws(task, n, seed)
+    low, high = metaworld_reset_space(task)
+    for i in np.flatnonzero(low == high):
+        # A fixed entry: Meta-World's value, to float32 rounding.
+        np.testing.assert_allclose(ours[:, i], low[i], rtol=0, atol=BOUND_TOLERANCE)
+    columns = {
+        f"entry {i}": (ours[:, i], theirs[:, i]) for i in np.flatnonzero(low < high)
+    }
+    if low.size == 6:
+        # What the rejection loops threshold: the object-goal distance in xy.
+        columns["xy distance"] = (
+            np.linalg.norm(ours[:, :2] - ours[:, 3:5], axis=1),
+            np.linalg.norm(theirs[:, :2] - theirs[:, 3:5], axis=1),
+        )
+    for name, (a, b) in columns.items():
+        p = stats.ks_2samp(a, b).pvalue
+        assert p > ALPHA, f"{task} {name}: two-sample KS p = {p:.2e}"
+
+
 @pytest.mark.parametrize("task", SAMPLERS)
 def test_goals_lie_in_metaworld_reset_space_and_pass_its_rejection_loop(task):
     """Catches a reset bound copied wrong from Meta-World, or a rejection loop
@@ -130,6 +183,15 @@ def test_goals_lie_in_metaworld_reset_space_and_pass_its_rejection_loop(task):
     check_accepted(task, nearest_goal(vectors, 200))
 
 
+@pytest.mark.parametrize("task", ["box-close-v3", "coffee-push-v3"])
+def test_goals_follow_metaworld_distribution(task):
+    """Catches a sampler that stays in bounds and passes the loop but draws
+    with another law: a loop that clips instead of drawing again, or entries
+    drawn from a narrower range. Meta-World's loops refuse about 60% of the
+    uniform draws on these two tasks, the most of any."""
+    check_same_distribution(task, n=400, seed=0)
+
+
 @pytest.mark.slow
 def test_every_mt50_goal_lies_in_metaworld_reset_space_and_passes_its_loop():
     """Catches, on any of the 50 tasks, a goal Meta-World would not draw."""
@@ -141,6 +203,18 @@ def test_every_mt50_goal_lies_in_metaworld_reset_space_and_passes_its_loop():
         assert vectors.shape[0] == 50
         check_in_reset_space(task, vectors)
         check_accepted(task, vectors)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("task", list(ENV_CLS_MAP))
+def test_goals_follow_metaworld_distribution_on_every_task(task):
+    """Catches, on any task, goals in bounds but with another law, and goals
+    Meta-World's loop refuses even where they are rare: of 100000 draws, the
+    1000 nearest their goal are offered to it."""
+    check_same_distribution(task, n=2000, seed=1)
+    vectors = port_draws(task, 100_000, seed=2)
+    check_in_reset_space(task, vectors)
+    check_accepted(task, nearest_goal(vectors, 1000))
 
 
 @pytest.mark.parametrize("seed", [None, 3])
@@ -164,3 +238,105 @@ def test_ml1_draws_its_test_goals_with_the_next_seed():
         mb.rand_vecs_for_env(test, "reach-v3"),
         mb.rand_vecs_for_env(next_train, "reach-v3"),
     )
+
+
+def test_ml10_tests_on_its_five_held_out_tasks_with_goals_hidden():
+    """Catches an ML benchmark whose test tasks include train tasks, miss
+    Meta-World's 50 goals per test task, or show the goal; and an MT one that
+    hides it (Meta-World: _MT_OVERRIDE, _ML_OVERRIDE)."""
+    ml10 = mb.ML10(seed=0)
+    assert [t.env_name for t in ml10.test_tasks] == [
+        name for name in mb.ML10_TEST_ENV_NAMES for _ in range(50)
+    ]
+    assert not {t.env_name for t in ml10.test_tasks} & set(ml10.train_classes)
+    assert all(t.partially_observable for t in ml10.train_tasks + ml10.test_tasks)
+    mt1 = mb.MT1("reach-v3", seed=0)
+    assert not any(t.partially_observable for t in mt1.train_tasks)
+
+
+def test_ml_test_and_train_makers_are_configured_as_metaworlds():
+    """Catches ML test episodes that run past success, train episodes that end
+    at it, or a task order other than Meta-World's pseudorandom cycling."""
+    import metaworld
+
+    for ours, theirs in (
+        (mb.make_ml_envs_test, metaworld.make_ml_envs_test),
+        (mb.make_ml_envs_train, metaworld.make_ml_envs_train),
+    ):
+        assert ours.keywords == theirs.keywords
+
+
+@functools.cache
+def metaworld_goal_observations(task: str, rand_vec: tuple, observable: bool):
+    """Meta-World's goal entries (36:39) at reset and after one still step."""
+    env = metaworld_env(task, 0)
+    env._partially_observable = not observable
+    env.__dict__.pop("sawyer_observation_space", None)
+    env._freeze_rand_vec = True
+    env._last_rand_vec = np.array(rand_vec, dtype=np.float64)
+    obs, _ = env.reset()
+    stepped, *_ = env.step(np.zeros(4))
+    assert obs.shape == env.observation_space.shape == (39,)
+    return obs[36:], stepped[36:]
+
+
+@pytest.mark.parametrize("observable", [True, False], ids=["MT", "ML"])
+def test_goal_is_observed_in_mt_and_hidden_in_ml(observable):
+    """Catches an MT benchmark built goal-hidden (its policy cannot tell its 50
+    goals apart) or an ML one that leaks the goal it must infer, at reset
+    and after a step; and a frame stack that does not start from the reset
+    state (Meta-World's reset copies obs[:18] into obs[18:36])."""
+    make = mb.make_mt_envs if observable else mb.make_ml_envs
+    venv = make("reach-v3", seed=0, num_envs=2)
+    state = venv.reset(jax.random.key(0))
+    stepped = venv.step(state, jnp.zeros((2, 4)))
+    obs, stepped_obs = np.asarray(state.obs), np.asarray(stepped.obs)
+    assert obs.shape == (2, 39)
+    np.testing.assert_array_equal(obs[:, 18:36], obs[:, :18])
+    rand_vecs = np.asarray(venv.rand_vecs)[np.asarray(state.info["task_idx"])]
+    for lane, rand_vec in enumerate(rand_vecs):
+        at_reset, after_step = metaworld_goal_observations(
+            "reach-v3", tuple(rand_vec.tolist()), observable
+        )
+        # The goal in float32 against float64: 6e-8 at 0.9.
+        np.testing.assert_allclose(obs[lane, 36:], at_reset, rtol=0, atol=1e-6)
+        np.testing.assert_allclose(
+            stepped_obs[lane, 36:], after_step, rtol=0, atol=1e-6
+        )
+
+
+def test_ml_test_episode_ends_at_first_success_and_restarts_its_task():
+    """Catches terminate_on_success ignored (ML test episodes then run to 500
+    steps and count late successes), set before success, or a done lane not
+    restarted from its task's reset (gymnasium's same-step autoreset)."""
+    import metaworld.policies as policies
+
+    task = "reach-v3"
+    tasks = mb.MT1(task, seed=0).train_tasks
+    # Goal-visible so that Meta-World's scripted expert can reach the goal.
+    venv = mb.VectorEnv(
+        task,
+        mb.rand_vecs_for_env(tasks, task)[:2],
+        2,
+        partially_observable=False,
+        task_select="pseudorandom",
+        terminate_on_success=True,
+    )
+    policy = policies.ENV_POLICY_MAP[task]()
+    state = venv.reset(jax.random.key(0))
+    first_obs = np.asarray(state.obs)
+    succeeded = np.zeros(2, dtype=bool)
+    for _ in range(150):
+        actions = np.stack(
+            [policy.get_action(o) for o in np.asarray(state.obs, np.float64)]
+        )
+        state = venv.step(state, jnp.asarray(actions, jnp.float32))
+        success = np.asarray(state.metrics["success"]) == 1.0
+        np.testing.assert_array_equal(np.asarray(state.terminated) == 1.0, success)
+        for lane in np.flatnonzero(success):
+            np.testing.assert_array_equal(np.asarray(state.obs)[lane], first_obs[lane])
+            assert int(state.info["path_length"][lane]) == 0
+        succeeded |= success
+        if succeeded.all():
+            break
+    assert succeeded.all()
