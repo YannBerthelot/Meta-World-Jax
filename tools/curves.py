@@ -4,7 +4,9 @@ The same agent (Ajax's, default settings) trains on one MT1 task, on one side:
 
 * "metaworld": Meta-World's own Gymnasium environment,
   ``gymnasium.make("Meta-World/MT1", env_name=TASK, seed=SEED)``, on C MuJoCo,
-  stepped in Python (Ajax's GymnasiumEnv), the agent on the CPU;
+  stepped in Python (Ajax's GymnasiumEnv), the agent on the CPU; under
+  ModelFields, a layer that changes no step but lets Ajax's checkpoint save
+  the bodies a reset moves;
 * "metaworld-mjx": metaworld_mjx.playground.PlaygroundTask on MuJoCo Warp,
   compiled with the agent, over the same 50 goals (Meta-World's
   ``MT1(TASK, seed=SEED)``): seed SEED of one side is paired with seed SEED
@@ -41,6 +43,7 @@ import subprocess
 import sys
 import time
 
+import gymnasium
 import numpy as np
 
 SIDES = ("metaworld", "metaworld-mjx")
@@ -60,7 +63,6 @@ def metaworld_goals(task: str, seed: int) -> list:
 
 
 def metaworld_env(task: str, seed: int):
-    import gymnasium
     import metaworld  # noqa: F401 -- registers Meta-World/MT1
 
     return gymnasium.make(
@@ -68,16 +70,40 @@ def metaworld_env(task: str, seed: int):
     )
 
 
+class ModelFields(gymnasium.Wrapper):
+    """Meta-World's MT1 environment, holding the model fields its resets
+    write as arrays of its own: ``body_pos`` (door-open's door, drawer-open's
+    drawer, button-press-topdown's box, peg-insert-side's box, the windows)
+    and ``site_pos`` (the goals). They are views of the MjModel. Ajax's
+    Gymnasium checkpoint saves the arrays of every layer of a copy and writes
+    them back in place, but no model field: without this layer a copy rebuilt
+    in a new process keeps the bodies of the reset that built it, not those
+    of the episode it resumes. Steps and resets are Meta-World's own."""
+
+    def __init__(self, env: gymnasium.Env):
+        super().__init__(env)
+        model = env.unwrapped.model
+        self.body_pos, self.site_pos = model.body_pos, model.site_pos
+
+
+def _metaworld_with_model_fields(**kwargs) -> gymnasium.Env:
+    import metaworld  # noqa: F401 -- registers Meta-World/MT1
+
+    return ModelFields(gymnasium.make("Meta-World/MT1", **kwargs))
+
+
+# What the "metaworld" side trains on: "Meta-World/MT1" under ModelFields.
+TRAINING_ID = "metaworld-mjx-curves/MT1"
+if TRAINING_ID not in gymnasium.registry:
+    gymnasium.register(TRAINING_ID, entry_point=_metaworld_with_model_fields)
+
+
 def training_env(side: str, task: str, seed: int):
     if side == "metaworld":
-        import metaworld  # noqa: F401 -- registers Meta-World/MT1
         from ajax.environments.gymnasium import GymnasiumEnv
 
         return GymnasiumEnv(
-            "Meta-World/MT1",
-            env_name=task,
-            seed=seed,
-            max_episode_steps=EPISODE_STEPS,
+            TRAINING_ID, env_name=task, seed=seed, max_episode_steps=EPISODE_STEPS
         )
     from metaworld_mjx.playground import PlaygroundTask
 
