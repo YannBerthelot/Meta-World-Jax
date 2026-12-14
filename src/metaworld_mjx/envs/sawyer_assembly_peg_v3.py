@@ -22,6 +22,9 @@ class SawyerNutAssemblyEnvV3(SawyerXYZEnv):
     def __init__(self, config: SawyerXYZConfig | None = None):
         super().__init__(config)
         self._roundnut_site_id = mjx_env.site_id(self._mj_model, "RoundNut-8")
+        # The nut's centre, where Meta-World measures placement and success
+        # (``self._get_site_pos("RoundNut")``); "RoundNut-8" is the handle.
+        self._nut_center_site_id = mjx_env.site_id(self._mj_model, "RoundNut")
         self._roundnut_body_id = mjx_env.body_id(self._mj_model, "RoundNut")
         self._peg_body_id = mjx_env.body_id(self._mj_model, "peg")
         self._peg_top_site_id = mjx_env.site_id(self._mj_model, "pegTop")
@@ -152,7 +155,7 @@ class SawyerNutAssemblyEnvV3(SawyerXYZEnv):
     ) -> tuple[jax.Array, dict[str, jax.Array]]:
         hand = self._hand_pos(data)
         wrench = self.get_obj_pos(data)
-        wrench_center = mjx_env.site_xpos(data, jnp.array(self._roundnut_site_id))
+        wrench_center = mjx_env.site_xpos(data, jnp.array(self._nut_center_site_id))
         target_pos = info["goal_pos"]
 
         threshold = self.WRENCH_HANDLE_LENGTH / 2.0
