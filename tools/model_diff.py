@@ -384,11 +384,14 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
         intended = mjx.put_model(with_documented_changes(model, config), impl="warp")
         port_leaves = _warp_only_leaves(state.model, unmatched)
         intended_leaves = _warp_only_leaves(intended, unmatched)
-        for name, differences in (
+        for name, found in (
             ("loaded", compare(reference, loaded, model, moved_mw, loaded=True)),
             ("episode", compare(reference, episode, model, moved, loaded=False)),
             ("derived", compare(intended_leaves, port_leaves, model, {}, loaded=False)),
         ):
+            # Fields Warp does not carry are listed by name only, to keep rows small.
+            absent = [d for d in found if d["class"] == "absent"]
+            differences = [d for d in found if d["class"] != "absent"]
             rows.append(
                 {
                     "task": task,
@@ -402,6 +405,10 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
                         d["class"] == "undocumented" for d in differences
                     ),
                     "differences": differences,
+                    "absent_zero": sum(d["note"] == "zero or empty" for d in absent),
+                    "absent_nonzero": [
+                        d["field"] for d in absent if d["note"] != "zero or empty"
+                    ],
                     "fields_compared": len(
                         reference if name != "derived" else intended_leaves
                     ),
