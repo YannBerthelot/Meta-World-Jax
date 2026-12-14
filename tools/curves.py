@@ -258,6 +258,11 @@ def train(args: argparse.Namespace) -> int:
     env = training_env(*run)
     options = {"env_params": env.default_params} if args.side == "metaworld" else {}
     agent = getattr(ajax, args.agent)(env, **options)
+    if agent.n_envs != 1:
+        # Meta-World ignores reset(seed): copies built alike draw the same
+        # goals in the same order, so n copies would train on one episode n
+        # times. The pairing of seeds across sides assumes one copy too.
+        sys.exit(f"{args.agent} trains {agent.n_envs} environments; one is paired")
     starts = getattr(agent, "learning_starts", None)
     if starts and starts % args.chunk == 0 and starts < args.steps:
         sys.exit(f"a chunk would end at learning_starts ({starts}): pick another")
