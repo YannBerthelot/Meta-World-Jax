@@ -35,6 +35,8 @@ dev = [
     "pytest>=8",
     "ruff>=0.11",
 ]
+# JAX on CUDA, for the checks on a GPU: uv sync --group cuda.
+cuda = ["jax[cuda12]"]
 
 [build-system]
 requires = ["uv_build>=0.8"]
