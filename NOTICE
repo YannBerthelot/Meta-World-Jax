@@ -1,0 +1,17 @@
+metaworld-mjx
+Copyright 2026 the metaworld-mjx authors
+
+This product is a modified version of MTCWorldMJX 0.4.0, Copyright 2026 the
+MTCWorldMJX contributors, licensed under the Apache License, Version 2.0.
+Source: the PyPI source distribution mtcworldmjx-0.4.0.tar.gz,
+sha256 0549d22d629bed896cda2075ed3ae61bd459e6c56d3a831121b8f7a5355bcd50,
+imported unmodified as this repository's first commit. Its stated upstream
+repository, https://github.com/AlgoForce-I/MTCWorldMJX, could not be reached
+on 2026-12-14. Every change since that commit is in this repository's history.
+
+The model files in src/metaworld_mjx/assets/ are Meta-World's
+(https://github.com/Farama-Foundation/Metaworld, release 3.0.0), unmodified,
+Copyright (c) 2019 Meta-World Team, under the MIT License
+(LICENSES/MetaWorld.txt).
+
+This is neither a Farama Foundation project nor an MTCWorldMJX release.

@@ -1,40 +1,49 @@
-[build-system]
-requires = ["setuptools>=61"]
-build-backend = "setuptools.build_meta"
-
 [project]
-name = "MTCWorldMJX"
-version = "0.4.0"
-description = "MetaWorld manipulation environments implemented with MuJoCo MJX"
+name = "metaworld-mjx"
+version = "0.1.0.dev0"
+description = "Meta-World's v3 tasks, with its own model files, stepped in JAX on MuJoCo Warp."
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE", "LICENSES/MetaWorld.txt"]
 requires-python = ">=3.10"
+keywords = ["reinforcement-learning", "mujoco", "mjx", "jax", "meta-world", "multi-task"]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
+# The port was written and checked against MuJoCo 3.10 (MJX's Warp backend at
+# that release). mujoco and mujoco-mjx move together; a wider range comes in
+# only once the checks in tests/ and tools/ pass on it.
 dependencies = [
-    "jax>=0.4.0",
-    "flax>=0.8.0",
-    "mujoco-mjx[warp]~=3.10.0",
+    "jax>=0.4.30",
+    "flax>=0.8",
     "numpy>=1.24",
+    "mujoco==3.10.*",
+    "mujoco-mjx[warp]==3.10.*",
 ]
 
-[project.optional-dependencies]
+[project.urls]
+Upstream = "https://pypi.org/project/MTCWorldMJX/0.4.0/"
+
+[dependency-groups]
+# Meta-World is the tests' oracle and the tools' reference, never a runtime
+# dependency. Pinned: the checks are against this exact release.
 dev = [
-    "pytest>=7.0",
-    "gymnasium>=1.1",
-    "scipy>=1.4.1",
-    "imageio",
+    "metaworld==3.0.0",
+    "gymnasium>=1.0",
+    "scipy>=1.10",
+    "pytest>=8",
+    "ruff>=0.11",
 ]
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["MTCWorldMJX*"]
+[build-system]
+requires = ["uv_build>=0.8"]
+build-backend = "uv_build"
 
-[tool.setuptools.package-data]
-MTCWorldMJX = ["assets/**"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--durations=10"
+
+[tool.ruff]
+line-length = 88
+src = ["src", "tests", "tools"]
