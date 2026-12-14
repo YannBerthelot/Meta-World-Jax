@@ -1,7 +1,7 @@
 """tools/speed.py reads the cores a run may use from Linux's CPU lists (the
 process's affinity, each thread's SMT siblings); the async side's process cap
-and every row's core count come from them. Its runs refuse a checkout whose
-files differ from the commit they record.
+and every row's core count come from them. Its runs refuse --steps that cut
+an episode and a checkout whose files differ from the commit they record.
 
 Contract (Linux's cpu-list format, Documentation/admin-guide/cputopology):
 comma-separated CPU numbers and inclusive ranges "a-b", a trailing newline
@@ -12,7 +12,7 @@ import subprocess
 
 import pytest
 
-from speed import committed, cpu_ids
+from speed import committed, cpu_ids, whole_episodes
 
 
 @pytest.mark.parametrize(
@@ -26,6 +26,20 @@ from speed import committed, cpu_ids
 )
 def test_cpu_lists_expand_ranges_and_single_cpus(listing, ids):
     assert cpu_ids(listing) == ids
+
+
+# Contract (speed.py's docstring): --steps is a whole number of Meta-World's
+# 500-step episodes, so both sides reset once per 500 steps as in training.
+@pytest.mark.parametrize("steps", [100, 750, 0])
+def test_steps_that_cut_an_episode_are_refused(steps):
+    # Bug caught: a 100-step pilot that reset metaworld-mjx every 100 steps
+    # (five times training's resets) while Meta-World never reset.
+    with pytest.raises(SystemExit):
+        whole_episodes(steps)
+
+
+def test_whole_episodes_are_counted():
+    assert whole_episodes(1000) == 2
 
 
 def git(folder, *arguments):

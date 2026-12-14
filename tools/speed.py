@@ -1,13 +1,17 @@
 """Environment steps per second: Meta-World (C MuJoCo) against metaworld-mjx.
 
-Both sides take uniform random actions in [-1, 1] and start a new episode
-when one ends, as training does. No task terminates and every episode is
-truncated at 500 steps, so all environments of a batch end together; each
-side pays its reset (50 steps of hand settling) once per episode.
+Both sides take uniform random actions in [-1, 1] on Meta-World's MT1 task
+(the goal observed, each episode on one of MT1(task, seed)'s 50 goals, drawn
+at its reset) and start a new episode when one ends, as training does. No
+task terminates and every episode is truncated at 500 steps, so all
+environments of a batch end together; --steps is a whole number of
+episodes, so each side pays its reset (50 steps of hand settling) once per
+500 steps, as in training.
 
 metaworld-mjx runs, on the default JAX device, a jitted scan of a vmapped
-step over each episode, followed by a vmapped reset. MuJoCo Warp gives all
-the worlds one contact buffer: naconmax is 64 slots a world
+step over each episode, followed by a vmapped reset onto a goal drawn from
+the same 50 (tools/curves.py's metaworld_goals). MuJoCo Warp gives all the
+worlds one contact buffer: naconmax is 64 slots a world
 (same_policy.CONTACTS_PER_WORLD), at least make()'s 2000. Compilation and
 one warm-up run are timed apart and left out of the rate.
 
@@ -37,6 +41,8 @@ import platform
 import statistics
 import subprocess
 import time
+
+from curves import EPISODE_STEPS
 
 SIDES = ("mjx", "sync", "async")
 
@@ -95,6 +101,14 @@ def committed(folder: pathlib.Path = pathlib.Path(__file__).parent) -> str:
     return git("rev-parse", "--short=12", "HEAD").strip()
 
 
+def whole_episodes(steps: int) -> int:
+    """--steps as 500-step episodes; anything else refused: a 100-step run
+    would reset every 100 steps on one side and never on the other."""
+    if steps <= 0 or steps % EPISODE_STEPS:
+        raise SystemExit(f"--steps {steps}: a positive multiple of {EPISODE_STEPS}")
+    return steps // EPISODE_STEPS
+
+
 def provenance(on_cpu: bool) -> dict:
     """same_policy's record of where a result ran, with the CPU and
     Gymnasium's version; a CPU side's device is the CPU."""
@@ -113,19 +127,28 @@ def provenance(on_cpu: bool) -> dict:
     return row
 
 
-def mjx_rate(task: str, n_envs: int, steps: int, repeats: int) -> dict:
+def mjx_rate(task: str, n_envs: int, steps: int, repeats: int, seed: int) -> dict:
     import jax
+    import jax.numpy as jnp
+    import numpy as np
 
-    from metaworld_mjx import make
+    from curves import metaworld_goals
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig
+    from metaworld_mjx.mt_benchmarks import make_env_for_task
     from same_policy import CONTACTS_PER_WORLD
 
     naconmax = max(SawyerXYZConfig.naconmax, n_envs * CONTACTS_PER_WORLD)
-    env = make(task, config=SawyerXYZConfig(naconmax=naconmax))
-    length = min(steps, env.config.max_path_length)
-    if steps % length:
-        raise SystemExit(f"--steps {steps}: under {length} or a multiple of it")
-    reset = jax.vmap(env.reset)
+    goals = metaworld_goals(task, seed)  # MT1's 50; goal observed
+    env = make_env_for_task(goals[0], SawyerXYZConfig(naconmax=naconmax))
+    rand_vecs = jnp.asarray(np.stack([goal.rand_vec for goal in goals]), jnp.float32)
+    length = env.config.max_path_length
+
+    def reset_one(key):
+        key, draw = jax.random.split(key)
+        goal = jax.random.randint(draw, (), 0, len(goals))
+        return env.reset(key, rand_vec=rand_vecs[goal])
+
+    reset = jax.vmap(reset_one)
 
     def one_step(states, key):
         actions = jax.random.uniform(key, (n_envs, env.action_size), minval=-1.0)
@@ -142,19 +165,18 @@ def mjx_rate(task: str, n_envs: int, steps: int, repeats: int) -> dict:
     def run(states, key):
         return jax.lax.scan(episode, states, jax.random.split(key, steps // length))
 
+    keys = jax.random.split(jax.random.key(seed), repeats + 2)
     start = time.perf_counter()
-    states = jax.block_until_ready(
-        jax.jit(reset)(jax.random.split(jax.random.key(0), n_envs))
-    )
-    compiled = run.lower(states, jax.random.key(1)).compile()
+    states = jax.block_until_ready(jax.jit(reset)(jax.random.split(keys[0], n_envs)))
+    compiled = run.lower(states, keys[1]).compile()
     compile_seconds = time.perf_counter() - start
     start = time.perf_counter()
-    jax.block_until_ready(compiled(states, jax.random.key(1)))
+    jax.block_until_ready(compiled(states, keys[1]))
     warmup_seconds = time.perf_counter() - start
     seconds = []
-    for repeat in range(repeats):
+    for key in keys[2:]:
         start = time.perf_counter()
-        jax.block_until_ready(compiled(states, jax.random.key(2 + repeat)))
+        jax.block_until_ready(compiled(states, key))
         seconds.append(time.perf_counter() - start)
     return {
         "side": "metaworld-mjx",
@@ -165,7 +187,9 @@ def mjx_rate(task: str, n_envs: int, steps: int, repeats: int) -> dict:
     }
 
 
-def metaworld_rate(task: str, n_envs: int, steps: int, repeats: int, mode: str):
+def metaworld_rate(
+    task: str, n_envs: int, steps: int, repeats: int, mode: str, seed: int
+) -> dict:
     import gymnasium
     import metaworld  # noqa: F401  (registers Meta-World/MT1)
 
@@ -179,10 +203,10 @@ def metaworld_rate(task: str, n_envs: int, steps: int, repeats: int, mode: str):
         vectorization_mode=mode,
         vector_kwargs=options,
         env_name=task,
-        seed=0,
+        seed=seed,
     )
-    environments.reset(seed=0)
-    environments.action_space.seed(0)
+    environments.reset(seed=seed)
+    environments.action_space.seed(seed)
     actions = [environments.action_space.sample() for _ in range(steps)]
     seconds = []
     for _ in range(repeats):
@@ -198,11 +222,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--task", nargs="+", default=["reach-v3"])
     parser.add_argument("--envs", type=int, nargs="+", default=[1, 16, 256, 4096])
-    parser.add_argument("--steps", type=int, default=1000, help="steps per environment")
+    parser.add_argument(
+        "--steps", type=int, default=1000, help="steps per environment, whole episodes"
+    )
+    parser.add_argument("--seed", type=int, default=0, help="MT1's goals, the actions")
     parser.add_argument("--repeats", type=int, default=3, help="timed runs per row")
     parser.add_argument("--side", choices=SIDES, nargs="+", default=["mjx"])
     parser.add_argument("--out", default="speed.jsonl")
     arguments = parser.parse_args()
+    whole_episodes(arguments.steps)
     cores = cpu()["cores"]
     for side in arguments.side:
         where = provenance(on_cpu=side != "mjx")
@@ -211,18 +239,18 @@ def main() -> None:
                 if side == "async" and n_envs > cores:
                     print(f"{task} async {n_envs} envs: skipped, {cores} cores")
                     continue
+                timing = (task, n_envs, arguments.steps, arguments.repeats)
                 if side == "mjx":
-                    row = mjx_rate(task, n_envs, arguments.steps, arguments.repeats)
+                    row = mjx_rate(*timing, arguments.seed)
                 else:
-                    row = metaworld_rate(
-                        task, n_envs, arguments.steps, arguments.repeats, side
-                    )
+                    row = metaworld_rate(*timing, side, arguments.seed)
                 rate = n_envs * arguments.steps / statistics.median(row["seconds"])
                 row.update(
                     task=task,
                     n_envs=n_envs,
                     steps=arguments.steps,
                     repeats=arguments.repeats,
+                    seed=arguments.seed,
                     steps_per_second=rate,
                     cores_used={"sync": 1, "async": n_envs}.get(side, cores),
                     **where,
