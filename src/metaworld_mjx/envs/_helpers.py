@@ -34,31 +34,50 @@ def push_xy_positions_from_rand_vec(
 
 def geom_quat_xyzw(data, geom_id: int) -> jax.Array:
     """Object quaternion in MetaWorld xyzw layout from geom orientation."""
-    from metaworld_mjx import mjx_env
+    return xmat_to_quat_xyzw(data.geom_xmat[geom_id])
 
-    quat_wxyz = mjx_env.geom_xquat(data, jnp.array([geom_id]))[0]
-    return quat_wxyz_to_xyzw(quat_wxyz)
+
+def xmat_to_quat_xyzw(xmat: jax.Array) -> jax.Array:
+    """Quaternion (x, y, z, w) from a 3x3 rotation matrix, as Meta-World reads it.
+
+    Meta-World converts with ``scipy.spatial.transform.Rotation.from_matrix``
+    (``.as_quat()``), which takes the largest of the trace and the diagonal
+    and makes the matching component positive. A rotation has two quaternions,
+    q and -q; this gives SciPy's, so observations carry Meta-World's numbers.
+    """
+    m = xmat.reshape(3, 3)
+    trace = m[0, 0] + m[1, 1] + m[2, 2]
+    decision = jnp.array([m[0, 0], m[1, 1], m[2, 2], trace])
+    choice = jnp.argmax(decision)
+
+    def from_diagonal(i: int) -> jax.Array:
+        j, k = (i + 1) % 3, (i + 2) % 3
+        q = [None] * 4
+        q[i] = 1.0 - trace + 2.0 * m[i, i]
+        q[j] = m[j, i] + m[i, j]
+        q[k] = m[k, i] + m[i, k]
+        q[3] = m[k, j] - m[j, k]
+        return jnp.stack(q)
+
+    from_trace = jnp.stack(
+        [m[2, 1] - m[1, 2], m[0, 2] - m[2, 0], m[1, 0] - m[0, 1], 1.0 + trace]
+    )
+    candidates = jnp.stack(
+        [from_diagonal(0), from_diagonal(1), from_diagonal(2), from_trace]
+    )
+    quat = candidates[choice]
+    return (quat / jnp.linalg.norm(quat)).astype(jnp.float32)
 
 
 def xmat_to_quat_wxyz(xmat: jax.Array) -> jax.Array:
-    """Quaternion (w, x, y, z) from a 3x3 rotation matrix."""
-    xmat = xmat.reshape(3, 3)
-    w = jnp.sqrt(jnp.maximum(1.0 + xmat[0, 0] + xmat[1, 1] + xmat[2, 2], 0.0)) / 2.0
-    x = jnp.sign(xmat[2, 1] - xmat[1, 2]) * jnp.sqrt(
-        jnp.maximum(1.0 + xmat[0, 0] - xmat[1, 1] - xmat[2, 2], 0.0)
-    ) / 2.0
-    y = jnp.sign(xmat[0, 2] - xmat[2, 0]) * jnp.sqrt(
-        jnp.maximum(1.0 - xmat[0, 0] + xmat[1, 1] - xmat[2, 2], 0.0)
-    ) / 2.0
-    z = jnp.sign(xmat[1, 0] - xmat[0, 1]) * jnp.sqrt(
-        jnp.maximum(1.0 - xmat[0, 0] - xmat[1, 1] + xmat[2, 2], 0.0)
-    ) / 2.0
-    return jnp.array([w, x, y, z], dtype=jnp.float32)
+    """Quaternion (w, x, y, z) from a 3x3 rotation matrix, SciPy's sign."""
+    q = xmat_to_quat_xyzw(xmat)
+    return jnp.array([q[3], q[0], q[1], q[2]], dtype=jnp.float32)
 
 
 def site_quat_xyzw(data: mjx.Data, site_id: int) -> jax.Array:
     """Site orientation quaternion in MetaWorld xyzw layout."""
-    return quat_wxyz_to_xyzw(xmat_to_quat_wxyz(data.site_xmat[site_id]))
+    return xmat_to_quat_xyzw(data.site_xmat[site_id])
 
 
 def pack_interleaved_obj_obs(
