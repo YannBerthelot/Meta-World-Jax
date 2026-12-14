@@ -9,8 +9,8 @@ from mujoco import mjx
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
 from metaworld_mjx.envs._helpers import (
+    xmat_to_quat_xyzw,
     as_f32,
-    geom_quat_xyzw,
     pack_interleaved_obj_obs,
     sample_hstack_rand_vec,
     set_free_joint_xyz,
@@ -53,7 +53,7 @@ class _SawyerStickBase(SawyerXYZEnv):
         gripper = self._gripper_opening(data)[None]
         stick = mjx_env.body_xpos(data, jnp.array(self._stick_body_id))
         container = self._container_pos(data)
-        stick_quat = geom_quat_xyzw(data, mjx_env.geom_id(self._mj_model, "stick"))
+        stick_quat = self.get_obj_quat(data)
         obs_obj = pack_interleaved_obj_obs(
             jnp.concatenate([stick, container]),
             jnp.concatenate([stick_quat, jnp.zeros(4)]),
@@ -71,7 +71,10 @@ class _SawyerStickBase(SawyerXYZEnv):
         return mjx_env.body_xpos(data, jnp.array(self._stick_body_id))
 
     def get_obj_quat(self, data):
-        return geom_quat_xyzw(data, mjx_env.geom_id(self._mj_model, "stick"))
+        # Meta-World: Rotation.from_matrix(data.body("stick").xmat).as_quat().
+        # (There is no geom named "stick"; looking one up gave id -1, the
+        # model's last geom, a static one, so the stick never seemed to turn.)
+        return xmat_to_quat_xyzw(data.xmat[self._stick_body_id])
 
     def apply_reset_state(self, model, data, reset_state):
         site_pos = model.site_pos.at[self._goal_site_id].set(reset_state["goal_pos"])
