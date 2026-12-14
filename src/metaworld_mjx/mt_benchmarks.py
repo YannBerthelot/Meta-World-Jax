@@ -366,10 +366,21 @@ class VectorEnv:
     """Batched, JAX-native environment over a pool of tasks (one MuJoCo model).
 
     The model is loaded once. ``reset`` assigns one task (``rand_vec``) per lane
-    and ``step`` is vmapped across lanes with functional, on-device autoreset:
-    when a lane is done it is restored to its episode's initial state. With
-    ``rand_vecs=None`` every reset samples a fresh ``rand_vec`` per lane instead
-    (Continual World's ``random_init_all``); ``task_idx`` is then ``-1``.
+    and ``step`` is vmapped across lanes with functional, on-device autoreset,
+    as Meta-World 3.1.2's task wrappers reset (wrappers.py):
+
+    - ``task_select="random"`` (``RandomTaskSelectWrapper``, whose
+      ``sample_tasks_on_reset`` is on): a done lane restarts on a task drawn
+      uniformly from the pool, every time.
+    - ``task_select="pseudorandom"`` (``PseudoRandomTaskSelectWrapper``, off):
+      a done lane restarts on its task; tasks change only at ``reset``.
+
+    Every task's reset is computed once, at ``reset``, and a done lane is set
+    to its next task's (Meta-World's reset is deterministic given the task's
+    frozen ``rand_vec``). With ``rand_vecs=None`` every ``reset`` samples a
+    fresh ``rand_vec`` per lane instead (Continual World's
+    ``random_init_all``), a done lane restarts from its own episode's start,
+    and ``task_idx`` is ``-1``.
     """
 
     def __init__(
@@ -397,13 +408,16 @@ class VectorEnv:
 
         self.rand_vecs = None if rand_vecs is None else jnp.asarray(rand_vecs, dtype=jnp.float32)
         self.n_tasks = 0 if self.rand_vecs is None else int(self.rand_vecs.shape[0])
+        self.sample_tasks_on_reset = task_select == "random" and self.n_tasks > 0
 
         self._config = (
             replace(config, partially_observable=partially_observable, **config_overrides)
             if config is not None
             else SawyerXYZConfig(partially_observable=partially_observable, **config_overrides)
         )
-        scaled_naconmax = vector_env_naconmax(num_envs, self._config.naconmax)
+        # The task resets are computed together, as many worlds as tasks.
+        worlds = max(num_envs, self.n_tasks)
+        scaled_naconmax = vector_env_naconmax(worlds, self._config.naconmax)
         if scaled_naconmax != self._config.naconmax:
             self._config = replace(self._config, naconmax=scaled_naconmax)
         self.env = make(env_name, config=self._config)
@@ -423,22 +437,32 @@ class VectorEnv:
             return self._task_order[idx]
         return jax.random.randint(key, (self.num_envs,), 0, self.n_tasks)
 
+    def _reset_task(self, key: jax.Array, rand_vec: jax.Array) -> mjx_env.State:
+        return self.env.reset(key, rand_vec=rand_vec)
+
     def _reset_impl(self, key: jax.Array, start: jax.Array) -> mjx_env.State:
-        key, idx_key = jax.random.split(key)
+        key, idx_key, starts_key, draw_key = jax.random.split(key, 4)
         keys = jax.random.split(key, self.num_envs)
         if self.rand_vecs is None:
             task_idx = jnp.full((self.num_envs,), -1, dtype=jnp.int32)
             state = jax.vmap(self.env.reset)(keys)
+            starts = state
         else:
             task_idx = self._select_task_indices(idx_key, start)
             rvs = self.rand_vecs[task_idx]
-            state = jax.vmap(lambda k, rv: self.env.reset(k, rand_vec=rv))(keys, rvs)
+            state = jax.vmap(self._reset_task)(keys, rvs)
+            starts_keys = jax.random.split(starts_key, self.n_tasks)
+            starts = jax.vmap(self._reset_task)(starts_keys, self.rand_vecs)
 
         info = dict(state.info)
-        info["first_data"] = state.data
-        info["first_obs"] = state.obs
-        info["first_prev_obs"] = state.info["prev_obs"]
         info["task_idx"] = task_idx
+        info["task_key"] = jax.random.split(draw_key, self.num_envs)
+        info["starts"] = {
+            "model": starts.model,
+            "data": starts.data,
+            "obs": starts.obs,
+            "info": starts.info,
+        }
         return state.replace(info=info)
 
     def _maybe_terminate_on_success(self, state: mjx_env.State) -> mjx_env.State:
@@ -448,30 +472,57 @@ class VectorEnv:
         terminated = jnp.where(success >= 1.0, 1.0, 0.0).astype(jnp.float32)
         return state.replace(terminated=jnp.maximum(state.terminated, terminated))
 
+    def _next_starts(self, info: dict, done: jax.Array) -> tuple[jax.Array, dict]:
+        """Which start each lane takes if done, and the lane info that draws it."""
+        if self.rand_vecs is None:
+            return jnp.arange(self.num_envs), {}
+        if not self.sample_tasks_on_reset:
+            return info["task_idx"], {}
+        keys = jax.vmap(jax.random.split)(info["task_key"])
+        # Meta-World: np_random.choice(len(self.tasks)), uniform with replacement.
+        draw = jax.vmap(lambda k: jax.random.randint(k, (), 0, self.n_tasks))
+        task_idx = jnp.where(done, draw(keys[:, 1]), info["task_idx"])
+        task_idx = task_idx.astype(jnp.int32)
+        return task_idx, {"task_idx": task_idx, "task_key": keys[:, 0]}
+
     def _step_impl(self, state: mjx_env.State, actions: jax.Array) -> mjx_env.State:
-        nxt = jax.vmap(self.env.step)(state, actions)
+        info = dict(state.info)
+        starts = info.pop("starts")
+        nxt = jax.vmap(self.env.step)(state.replace(info=info), actions)
         nxt = self._maybe_terminate_on_success(nxt)
+        nxt = nxt.replace(info={**nxt.info, "starts": starts})
         if not self.autoreset:
             return nxt
-
         done = (nxt.truncated + nxt.terminated) > 0
+        index, drawn = self._next_starts(nxt.info, done)
+        n_starts = starts["obs"].shape[0]
 
-        def where_done(initial, current):
-            # Some MJX (warp backend) Data leaves are a global contact workspace
-            # shared across lanes (no leading num_envs axis). Those are transient
-            # and recomputed by the next step's forward pass, so leave them as-is
-            # and only restore per-env (batched) state for done lanes.
+        def restart(start, current):
+            # MuJoCo Warp keeps one contact buffer for all lanes (no lane
+            # axis); its contents are recomputed by the next step's forward
+            # pass, so it is left as it is. A lane keeps its own key.
             if jnp.ndim(current) == 0 or current.shape[0] != self.num_envs:
                 return current
+            if jax.dtypes.issubdtype(current.dtype, jax.dtypes.prng_key):
+                return current
+            assert start.shape[0] == n_starts, start.shape
             d = done.reshape((self.num_envs,) + (1,) * (jnp.ndim(current) - 1))
-            return jnp.where(d, initial, current)
+            return jnp.where(d, start[index], current)
 
-        data = jax.tree_util.tree_map(where_done, nxt.info["first_data"], nxt.data)
-        obs = where_done(nxt.info["first_obs"], nxt.obs)
-        info = dict(nxt.info)
-        info["prev_obs"] = where_done(nxt.info["first_prev_obs"], nxt.info["prev_obs"])
-        info["path_length"] = jnp.where(done, 0, nxt.info["path_length"])
-        return nxt.replace(data=data, obs=obs, info=info)
+        # A done lane takes its next task's whole reset: the model (bodies
+        # placed per task), the data, the observation and the reset's info
+        # (goal, object start, and per-episode state such as bin-picking's
+        # target_to_obj_init, which Meta-World clears in reset_model).
+        start_info = jax.tree_util.tree_map(
+            restart, starts["info"], {k: nxt.info[k] for k in starts["info"]}
+        )
+        info = {**nxt.info, **start_info, **drawn}
+        return nxt.replace(
+            model=jax.tree_util.tree_map(restart, starts["model"], nxt.model),
+            data=jax.tree_util.tree_map(restart, starts["data"], nxt.data),
+            obs=restart(starts["obs"], nxt.obs),
+            info=info,
+        )
 
     def reset(self, key: jax.Array, start: int = 0) -> mjx_env.State:
         """Reset all lanes; ``obs`` has shape ``(num_envs, obs_dim)``."""

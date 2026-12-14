@@ -21,6 +21,11 @@ The oracle is Meta-World 3.1.2:
 - ``make_ml_envs_test`` ends an episode at success
   (``AutoTerminateOnSuccessWrapper``: ``terminated = info["success"] == 1.0``),
   and gymnasium's same-step autoreset then returns the reset observation.
+- A done lane restarts on a task drawn uniformly, with replacement, where
+  ``task_select="random"`` (``RandomTaskSelectWrapper``, wrappers.py:116), and
+  on its own task where ``"pseudorandom"`` (``PseudoRandomTaskSelectWrapper``,
+  wrappers.py:178); either way from Meta-World's reset of that task, which
+  does not depend on the episodes before it.
 """
 
 import functools
@@ -401,3 +406,129 @@ def test_ml_test_episode_ends_at_first_success_and_restarts_its_task():
         if succeeded.all():
             break
     assert succeeded.all()
+
+
+def metaworld_episode(task: str, rand_vec, actions) -> tuple[np.ndarray, np.ndarray]:
+    """Meta-World's observations (the reset's first) and rewards from a reset
+    into the frozen ``rand_vec``, then each action in turn, goal shown (MT)."""
+    env = metaworld_env(task, 0)
+    env._partially_observable = False
+    env.__dict__.pop("sawyer_observation_space", None)
+    env._freeze_rand_vec = True
+    env._last_rand_vec = np.array(rand_vec, dtype=np.float64)
+    obs, _ = env.reset()
+    observations, rewards = [obs], []
+    for action in actions:
+        obs, reward, *_ = env.step(np.asarray(action, dtype=np.float64))
+        observations.append(obs)
+        rewards.append(reward)
+    env.close()
+    return np.array(observations), np.array(rewards)
+
+
+#: The port's observation against Meta-World's from the same reset vector and
+#: actions, in free space: checks.md measures reach-v3 and bin-picking-v3 within
+#: 1.5e-4 at reset and 5e-4 a step later (one_step.py, float32 against
+#: float64); a restart on the wrong task moves the object or goal by
+#: centimetres.
+OBS_TOLERANCE = 1e-3
+
+
+def short_episodes(task: str, n_tasks: int, num_envs: int, steps: int, **kwargs):
+    """A goal-shown VectorEnv over ``n_tasks`` of MT1's goals whose episodes
+    end after ``steps`` steps (Meta-World's TimeLimit at max_path_length)."""
+    rand_vecs = mb.rand_vecs_for_env(mb.MT1(task, seed=0).train_tasks, task)
+    return mb.VectorEnv(
+        task,
+        rand_vecs[:n_tasks],
+        num_envs,
+        partially_observable=False,
+        max_path_length=steps,
+        **kwargs,
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("task_select", ["random", "pseudorandom"])
+def test_a_done_lane_restarts_on_a_task_drawn_as_metaworlds_wrappers_draw_it(
+    task_select,
+):
+    """Catches MT lanes that keep their episode's task when it ends, where
+    Meta-World draws one at every reset, autoreset included
+    (RandomTaskSelectWrapper, sample_tasks_on_reset on: wrappers.py:116), a
+    draw that is not uniform with replacement (np_random.choice over the
+    tasks), ML lanes that change task without sample_tasks
+    (PseudoRandomTaskSelectWrapper, off), and a restart into the wrong task's
+    reset. Episodes of one step: every step restarts every lane."""
+    n_tasks, num_envs, steps = 4, 8, 25
+    venv = short_episodes(
+        "reach-v3", n_tasks, num_envs, steps=1, task_select=task_select
+    )
+    rand_vecs = np.asarray(venv.rand_vecs, dtype=np.float64)
+    metaworld_resets = [
+        metaworld_episode("reach-v3", rand_vec, [])[0][0] for rand_vec in rand_vecs
+    ]
+    state = venv.reset(jax.random.key(0))
+    before = np.asarray(state.info["task_idx"])
+    drawn, kept = [], 0
+    for _ in range(steps):
+        state = venv.step(state, jnp.zeros((num_envs, 4)))
+        assert np.all(np.asarray(state.truncated) == 1.0)
+        after = np.asarray(state.info["task_idx"])
+        for lane, task in enumerate(after):
+            np.testing.assert_allclose(
+                np.asarray(state.obs)[lane],
+                metaworld_resets[task],
+                rtol=0,
+                atol=OBS_TOLERANCE,
+            )
+        drawn.extend(after)
+        kept += int(np.sum(after == before))
+        before = after
+    restarts = steps * num_envs
+    if task_select == "pseudorandom":
+        assert kept == restarts
+        return
+    counts = np.bincount(drawn, minlength=n_tasks)
+    assert stats.chisquare(counts).pvalue > ALPHA, counts
+    # With replacement a restart keeps its task with probability 1/n_tasks.
+    assert stats.binomtest(kept, restarts, 1 / n_tasks).pvalue > ALPHA, kept
+
+
+@pytest.mark.slow
+def test_a_lane_restarted_on_another_task_rewards_as_metaworld_after_a_reset():
+    """Catches a restart that keeps state of the ended episode: bin-picking
+    scales its in-place term by the object's distance to the bin at the
+    episode's first step (target_to_obj_init, cleared by reset_model,
+    sawyer_bin_picking_v3.py:143); kept from another task's episode, whose
+    object started elsewhere, the first rewards after the restart are not
+    Meta-World's. Meta-World's reset into a task is bitwise the same after
+    another task's episode (checked on all 50 tasks, C MuJoCo), so its fresh
+    reset is the oracle."""
+    task, num_envs, steps = "bin-picking-v3", 8, 2
+    venv = short_episodes(task, 2, num_envs, steps, task_select="random")
+    rand_vecs = np.asarray(venv.rand_vecs, dtype=np.float64)
+    still = np.zeros(4)
+    _, metaworld_rewards = zip(
+        *(metaworld_episode(task, rand_vec, [still] * steps) for rand_vec in rand_vecs)
+    )
+    state = venv.reset(jax.random.key(1))
+    first = np.asarray(state.info["task_idx"])
+    for _ in range(steps):
+        state = venv.step(state, jnp.zeros((num_envs, 4)))
+    second = np.asarray(state.info["task_idx"])
+    rewards = []
+    for _ in range(steps):
+        state = venv.step(state, jnp.zeros((num_envs, 4)))
+        rewards.append(np.asarray(state.reward))
+    switched = np.flatnonzero(first != second)
+    assert switched.size > 0, "no lane changed task; the test checks nothing"
+    for lane in switched:
+        # Rewards are smooth in the state here (no contact, no threshold
+        # crossed): the observation gap above, times slopes of order one.
+        np.testing.assert_allclose(
+            np.array(rewards)[:, lane],
+            metaworld_rewards[second[lane]],
+            rtol=0,
+            atol=OBS_TOLERANCE,
+        )
