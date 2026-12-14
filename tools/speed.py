@@ -19,7 +19,8 @@ has physical cores (others are skipped, and say so).
 
 Each row is one JSON line: the rate from the median of --repeats timed
 runs, with the host, the CPU model and core count, the device, the commit
-and the libraries' versions.
+and the libraries' versions. A checkout with any change, an untracked file
+included, is refused: the recorded commit must be the code that ran.
 
     python tools/speed.py --task reach-v3 --envs 1 256 4096 --side mjx
     JAX_PLATFORMS=cpu python tools/speed.py --task reach-v3 --envs 1 16 \
@@ -31,8 +32,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pathlib
 import platform
 import statistics
+import subprocess
 import time
 
 SIDES = ("mjx", "sync", "async")
@@ -74,15 +77,33 @@ def cpu() -> dict:
     return {"cpu": model, "threads": len(threads), "cores": len(cores)}
 
 
+def committed(folder: pathlib.Path = pathlib.Path(__file__).parent) -> str:
+    """The commit of folder's checkout, refused (SystemExit) when anything in
+    it differs from that commit, untracked files included: same_policy's
+    ``git describe --dirty`` misses those, and a run recorded under d5a1bf8
+    ran tools that commit did not hold."""
+
+    def git(*arguments: str) -> str:
+        return subprocess.run(
+            ["git", *arguments], cwd=folder, capture_output=True, text=True, check=True
+        ).stdout
+
+    if changes := git("status", "--porcelain"):
+        raise SystemExit(
+            f"commit these before a run, so its commit is its code:\n{changes}"
+        )
+    return git("rev-parse", "--short=12", "HEAD").strip()
+
+
 def provenance(on_cpu: bool) -> dict:
     """same_policy's record of where a result ran, with the CPU and
     Gymnasium's version; a CPU side's device is the CPU."""
     import gymnasium
 
-    from same_policy import _commit, _environment
+    from same_policy import _environment
 
     row = {
-        "commit": _commit(),
+        "commit": committed(),
         **_environment(),
         **cpu(),
         "gymnasium": gymnasium.__version__,
