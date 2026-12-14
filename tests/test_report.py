@@ -69,6 +69,39 @@ def test_return_interval_is_welch_with_satterthwaite_degrees_of_freedom():
     assert result["verdict"] == "equivalent"
 
 
+def test_welch_with_two_spreads_and_unequal_episodes():
+    """Catches degrees of freedom of min(n) - 1 (9, t = 1.833) in place of
+    Welch-Satterthwaite's, which only shows when both sides vary."""
+    # Meta-World: 1000, sd 100, 10 episodes; metaworld-mjx: 1100, sd 200, 20.
+    # va = 100^2 / 10 = 1000, vb = 200^2 / 20 = 2000, SE = sqrt(3000) = 54.77;
+    # df = 3000^2 / (1000^2 / 9 + 2000^2 / 19) = 9e6 / 321637 = 27.98,
+    # t(0.95, 27.98) = 1.7012 (table, df 28: 1.7011); half = 93.18;
+    # 100 -+ 93.18 = [6.82, 193.18], over 1000: 10% (0.682% to 19.318%).
+    # With df 9 (t 1.833) the interval would be [-0.39%, 20.39%].
+    result = report.return_comparison(row((1000.0, 100.0, 10), (1100.0, 200.0, 20)))
+
+    assert result["interval"] == pytest.approx((10.0, 0.682, 19.318), abs=2e-3)
+
+
+def test_near_zero_reads_metaworlds_mean_only():
+    """Catches judging 'near 0' on metaworld-mjx's mean: the margin is a
+    fraction of Meta-World's."""
+    # 1% of 10 x 500 = 50. Meta-World 0 against 3000: near 0, in return units.
+    assert report.return_comparison(row((0.0, 0.0, 16), (3000.0, 100.0, 16)))["unit"] == "return"
+    # Meta-World 3000 against 0: not near 0, in percent (-100%).
+    far = report.return_comparison(row((3000.0, 100.0, 16), (0.0, 0.0, 16)))
+    assert far["unit"] == "%"
+    assert far["interval"][0] == pytest.approx(-100.0)
+
+
+def test_episodes_needed_needs_an_interval_and_two_episodes():
+    """Catches '0 episodes' for a one-episode row (sd 0) and fewer than the
+    two episodes a side a Welch interval needs."""
+    assert report.return_comparison(row((1000.0, 0.0, 1), (990.0, 0.0, 1)))["episodes_needed"] is None
+    # cv 1e-4 on both sides: the formula gives 0.0005; the floor is 2.
+    assert report.return_comparison(row((1000.0, 0.1, 64), (1000.0, 0.1, 64)))["episodes_needed"] == 2.0
+
+
 @pytest.mark.parametrize(
     "mjx, expected",
     [

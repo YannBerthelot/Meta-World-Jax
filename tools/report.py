@@ -25,7 +25,8 @@ SUCCESS_MARGIN = 0.05
 RETURN_MARGIN = 0.05
 #: The one-sided 5% normal quantile, for the episodes a margin needs.
 Z_95 = 1.645
-#: Meta-World's v3 rewards lie in [0, 10] a step (e.g. button-press-topdown-
+#: Meta-World's v3 rewards, in their default reward_function_version "v2",
+#: lie in [0, 10] a step ("v1" is unbounded; rows do not record it) (e.g. button-press-topdown-
 #: wall-v3's compute_reward: 5 * hamacher_product(...) + 5 * button_pressed).
 #: A mean return under 1% of the most an episode can earn is "near 0": a
 #: percentage of it swings by tens of percent on a few reward units, so the
@@ -91,10 +92,14 @@ def return_comparison(row: dict) -> dict:
         out["interval"] = tuple(scale * x for x in interval)
         margin = None if near_zero else 100 * RETURN_MARGIN
         out["verdict"] = verdict(*out["interval"][1:], margin)
-    if not near_zero and b["return_mean"] != 0:
+    if interval is not None and not near_zero:
+        # Both spreads over Meta-World's mean, the margin's base: the
+        # difference in percent has variance (sd_a^2 + sd_b^2) / (n mean_a^2).
         cv_a = a["return_std"] / abs(a["return_mean"])
-        cv_b = b["return_std"] / abs(b["return_mean"])
-        out["episodes_needed"] = (Z_95 * math.hypot(cv_a, cv_b) / RETURN_MARGIN) ** 2
+        cv_b = b["return_std"] / abs(a["return_mean"])
+        needed = (Z_95 * math.hypot(cv_a, cv_b) / RETURN_MARGIN) ** 2
+        # A Welch interval needs two episodes a side.
+        out["episodes_needed"] = max(2.0, needed)
     return out
 
 
