@@ -18,7 +18,14 @@ plays --eval-episodes fresh 500-step episodes, each on a goal drawn from the
 same 50: a record keeps their mean return and their success rate, an episode
 succeeding when Meta-World's success flag is set at one of its steps (what
 Meta-World's evaluation() counts: it ends an episode at its first success).
-No evaluation stops training at SAC's learning_starts.
+The return, unlike that evaluation's, is summed over all 500 steps, also
+after a success: evaluation() sums up to the first success, so its returns
+are not these. No evaluation stops training at SAC's learning_starts.
+
+The runs use their own venv (tools/curves_venv.sh): Ajax's gymnax caps jax
+below 0.12 and gymnasium below 1.4, so it runs jax 0.11.2 and gymnasium
+1.3.0 where metaworld-mjx's lock has 0.12.1 and 1.4.0, the physics packages
+at the lock's versions. Every record holds the versions it ran on.
 
 The run trains in chunks of --chunk steps (Ajax's split-run contract: a run
 checkpointed, restored and resumed is the run never interrupted). After each
