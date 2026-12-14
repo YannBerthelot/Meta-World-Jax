@@ -9,7 +9,7 @@ Expected values are worked by hand below.
 
 import pytest
 
-from plot_curves import return_table
+from plot_curves import return_table, seeds_needed
 
 # Seeds' final returns 98, 100, 100, 102: mean 100, variance 8/3. Two sides of
 # 4 such seeds have a standard error of sqrt(2 * 8/3 / 4) = 1.155, so the
@@ -48,3 +48,17 @@ def test_the_verdict_compares_the_90_percent_interval_with_the_margin(
     }
     line = return_table(runs).splitlines()[-1]
     assert f"| {interval} | {verdict} |" in line
+
+
+def test_seeds_needed_measures_both_spreads_against_metaworlds_mean():
+    """Catches the base of the coefficients of variation: the margin is a
+    share of Meta-World's mean, so both spreads are too. Seeds' finals 80,
+    100, 100, 120 have sd sqrt(800 / 3) = 16.33: cv 0.1633 a side over
+    Meta-World's mean of 100, and n = (1.68 sqrt(2) 0.1633 / 0.05)^2 = 60.2,
+    61 seeds. Over each side's own mean (110 for ours) it would be 55.0."""
+    assert seeds_needed([80, 100, 100, 120], [90, 110, 110, 130]) == 61
+
+
+def test_seeds_needed_is_at_least_two_for_a_spread_to_be_measured():
+    # n = (1.68 sqrt(2) sqrt(8/3) / 100 / 0.05)^2 = 0.6: a spread needs 2.
+    assert seeds_needed(REFERENCE, REFERENCE) == 2

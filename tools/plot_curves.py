@@ -11,8 +11,10 @@ steps at curves.py's default --eval-every):
   +-5% of Meta-World's final return, fixed before the runs: "within" when the
   interval lies inside it, "outside" when it lies beyond it, else "undecided";
   "seeds for 5%" is the number of seeds a side would need for the interval to
-  fit the margin, at the coefficients of variation observed,
-  n = (1.68 * sqrt(cv_a^2 + cv_b^2) / 0.05)^2;
+  fit the margin, at the spreads observed, n = (1.68 * sqrt(cv_a^2 + cv_b^2)
+  / 0.05)^2, both coefficients of variation over Meta-World's mean (the
+  margin's base), at least 2 (seeds_needed; tools/curves_jobs.py sizes runs
+  with it);
 * the success rate's difference in points, with a 90% interval.
 
     uv run --with matplotlib python tools/plot_curves.py curves/*.jsonl --out docs/
@@ -140,6 +142,14 @@ def difference(reference: list[float], ours: list[float]) -> tuple[float, float]
     return statistics.mean(ours) - statistics.mean(reference), error
 
 
+def seeds_needed(reference: list[float], ours: list[float]) -> int:
+    """Seeds a side needs for the 90% interval of the final return's
+    difference to be as narrow as the margin, at these spreads."""
+    base = statistics.mean(reference)
+    spread = [statistics.stdev(x) / base for x in (reference, ours)]
+    return max(2, math.ceil((Z_SEEDS * math.hypot(*spread) / MARGIN) ** 2))
+
+
 def return_table(runs: dict) -> str:
     header = (
         "| Task | Seeds | Meta-World | metaworld-mjx | Difference (90% CI)"
@@ -158,8 +168,7 @@ def return_table(runs: dict) -> str:
             if high < -MARGIN or low > MARGIN
             else "undecided"
         )
-        spread = [statistics.stdev(x) / statistics.mean(x) for x in (reference, ours)]
-        needed = math.ceil((Z_SEEDS * math.hypot(*spread) / MARGIN) ** 2)
+        needed = seeds_needed(reference, ours)
         lines.append(
             f"| {task} | {len(reference)} / {len(ours)} | {base:,.0f}"
             f" | {statistics.mean(ours):,.0f} | {100 * shift / base:+.1f}%"
