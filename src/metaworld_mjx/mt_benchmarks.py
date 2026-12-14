@@ -381,6 +381,14 @@ class VectorEnv:
     fresh ``rand_vec`` per lane instead (Continual World's
     ``random_init_all``), a done lane restarts from its own episode's start,
     and ``task_idx`` is ``-1``.
+
+    As Gymnasium's vector environments in ``SAME_STEP`` mode (Meta-World's
+    default), a done lane returns its restart's observation, with the step's
+    reward and flags; the observation that ended its episode is in
+    ``info["final_obs"]``, where ``info["_final_obs"]`` is true (elsewhere it
+    is the returned observation). Gymnasium also moves a done lane's step info
+    to ``info["final_info"]``; here ``metrics`` keep the step's values on every
+    lane.
     """
 
     def __init__(
@@ -457,6 +465,8 @@ class VectorEnv:
         info = dict(state.info)
         info["task_idx"] = task_idx
         info["task_key"] = jax.random.split(draw_key, self.num_envs)
+        info["final_obs"] = state.obs
+        info["_final_obs"] = jnp.zeros((self.num_envs,), dtype=bool)
         info["starts"] = {
             "model": starts.model,
             "data": starts.data,
@@ -490,10 +500,12 @@ class VectorEnv:
         starts = info.pop("starts")
         nxt = jax.vmap(self.env.step)(state.replace(info=info), actions)
         nxt = self._maybe_terminate_on_success(nxt)
-        nxt = nxt.replace(info={**nxt.info, "starts": starts})
+        done = (nxt.truncated + nxt.terminated) > 0
+        # Gymnasium's SAME_STEP autoreset (sync_vector_env.py:318-334).
+        final = {"final_obs": nxt.obs, "_final_obs": done, "starts": starts}
+        nxt = nxt.replace(info={**nxt.info, **final})
         if not self.autoreset:
             return nxt
-        done = (nxt.truncated + nxt.terminated) > 0
         index, drawn = self._next_starts(nxt.info, done)
         n_starts = starts["obs"].shape[0]
 

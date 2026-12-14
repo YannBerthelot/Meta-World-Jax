@@ -26,6 +26,9 @@ The oracle is Meta-World 3.1.2:
   on its own task where ``"pseudorandom"`` (``PseudoRandomTaskSelectWrapper``,
   wrappers.py:178); either way from Meta-World's reset of that task, which
   does not depend on the episodes before it.
+- A done lane's last observation is in ``info["final_obs"]``, flagged by
+  ``info["_final_obs"]``, as Gymnasium's SAME_STEP vector environments return
+  it (Meta-World's default ``autoreset_mode``).
 """
 
 import functools
@@ -529,6 +532,47 @@ def test_a_lane_restarted_on_another_task_rewards_as_metaworld_after_a_reset():
         np.testing.assert_allclose(
             np.array(rewards)[:, lane],
             metaworld_rewards[second[lane]],
+            rtol=0,
+            atol=OBS_TOLERANCE,
+        )
+
+
+@pytest.mark.slow
+def test_a_done_lane_returns_its_last_observation_as_gymnasiums_vector_envs_do():
+    """Catches the last observation of an ended episode dropped, or replaced
+    by the restart's (a learner then bootstraps a truncated return from the
+    next episode's start): Gymnasium's vector environments in SAME_STEP mode,
+    Meta-World 3.1.2's default (make_mt_envs, autoreset_mode), return the reset
+    observation and put the last one in info["final_obs"], flagged per lane
+    by info["_final_obs"] (gymnasium/vector/sync_vector_env.py:318-334)."""
+    task, num_envs, steps = "reach-v3", 4, 3
+    venv = short_episodes(task, 2, num_envs, steps, task_select="random")
+    rand_vecs = np.asarray(venv.rand_vecs, dtype=np.float64)
+    # The hand moves 1 cm a step along x, so the last observation is not the
+    # reset's.
+    push = np.array([1.0, 0.0, 0.0, 0.0])
+    episodes = [metaworld_episode(task, rv, [push] * steps)[0] for rv in rand_vecs]
+    state = venv.reset(jax.random.key(2))
+    np.testing.assert_array_equal(np.asarray(state.info["_final_obs"]), False)
+    tasks = np.asarray(state.info["task_idx"])
+    for step in range(1, steps + 1):
+        state = venv.step(
+            state, jnp.tile(jnp.asarray(push, jnp.float32), (num_envs, 1))
+        )
+        done = step == steps
+        np.testing.assert_array_equal(np.asarray(state.info["_final_obs"]), done)
+        for lane, task_idx in enumerate(tasks):
+            np.testing.assert_allclose(
+                np.asarray(state.info["final_obs"])[lane],
+                episodes[task_idx][step],
+                rtol=0,
+                atol=OBS_TOLERANCE,
+            )
+    restarted = np.asarray(state.info["task_idx"])
+    for lane, task_idx in enumerate(restarted):
+        np.testing.assert_allclose(
+            np.asarray(state.obs)[lane],
+            episodes[task_idx][0],
             rtol=0,
             atol=OBS_TOLERANCE,
         )
