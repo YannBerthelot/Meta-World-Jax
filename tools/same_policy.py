@@ -61,11 +61,15 @@ def _commit() -> str:
 
 
 def _environment() -> dict:
-    """Where a result ran: the device and the libraries that decide physics."""
+    """Where a result ran: the machine, the device and the libraries that
+    decide physics. Meta-World's side always runs on the CPU (C MuJoCo)."""
+    import socket
+
     import mujoco
     import warp
 
     return {
+        "host": socket.gethostname(),
         "device": str(jax.devices()[0]),
         "device_kind": jax.devices()[0].device_kind,
         "jax": jax.__version__,
