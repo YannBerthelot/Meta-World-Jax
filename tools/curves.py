@@ -321,13 +321,15 @@ def train(args: argparse.Namespace) -> int:
         temporary = pathlib.Path(str(checkpoint(end)) + ".tmp")
         save_checkpoint(state, str(temporary))
         temporary.replace(checkpoint(end))
-        for path in folder.glob("step-*.pkl*"):
-            if path != checkpoint(end):
-                path.unlink()
         record.update(wall_s=time.time() - began, **peak_memory(), **provenance())
         with log.open("a") as file:
             file.write(json.dumps(record) + "\n")
         records.append(record)
+        # Only once the record names the new checkpoint: a run stopped in
+        # between resumes from the one its last record names.
+        for path in folder.glob("step-*.pkl*"):
+            if path != checkpoint(end):
+                path.unlink()
         print(
             f"chunk {start}-{end}: {record['wall_s']:.0f} s"
             f" ({record['eval_s']:.0f} s evaluating), return"
