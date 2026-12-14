@@ -22,6 +22,14 @@ dependencies = [
     "mujoco-mjx[warp]==3.10.*",
 ]
 
+[project.optional-dependencies]
+# PlaygroundTask (metaworld_mjx.playground): a task as a mujoco_playground
+# MjxEnv, for Playground's wrappers and the libraries built on them, such as
+# Ajax. Below 1.0, as gymnasium-mjx's extra: playground 1.0 is a different
+# library (torch, warp) with no MjxEnv to adapt to. Playground needs Python
+# 3.11 or later.
+playground = ["playground>=0.2.0,<1; python_version >= '3.11'"]
+
 [project.urls]
 Upstream = "https://pypi.org/project/MTCWorldMJX/0.4.0/"
 
@@ -29,6 +37,7 @@ Upstream = "https://pypi.org/project/MTCWorldMJX/0.4.0/"
 # Meta-World is the tests' oracle and the tools' reference, never a runtime
 # dependency. Pinned: the checks are against this exact release, its latest.
 dev = [
+    "metaworld-mjx[playground]",
     "metaworld==3.1.2; python_version >= '3.11'",  # 3.1.2 needs Python 3.11
     "gymnasium>=1.0",
     "scipy>=1.10",
