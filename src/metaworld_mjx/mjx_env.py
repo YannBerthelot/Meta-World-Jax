@@ -179,18 +179,9 @@ def _quat_to_mat(q: jax.Array) -> jax.Array:
     w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
     return jnp.stack(
         [
-            jnp.stack(
-                [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-                axis=-1,
-            ),
-            jnp.stack(
-                [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-                axis=-1,
-            ),
-            jnp.stack(
-                [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
-                axis=-1,
-            ),
+            jnp.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], axis=-1),
+            jnp.stack([2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], axis=-1),
+            jnp.stack([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], axis=-1),
         ],
         axis=-2,
     )
@@ -287,31 +278,14 @@ def geom_xpos(data: mjx.Data, geom_ids: jax.Array) -> jax.Array:
 def geom_xquat(data: mjx.Data, geom_ids: jax.Array) -> jax.Array:
     """Quaternion from geom orientation matrix (w, x, y, z)."""
     xmat = data.geom_xmat[geom_ids].reshape(-1, 3, 3)
-    w = (
-        jnp.sqrt(
-            jnp.maximum(1.0 + xmat[..., 0, 0] + xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)
-        )
-        / 2.0
-    )
-    x = (
-        jnp.sign(xmat[..., 2, 1] - xmat[..., 1, 2])
-        * jnp.sqrt(
-            jnp.maximum(1.0 + xmat[..., 0, 0] - xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
-        )
-        / 2.0
-    )
-    y = (
-        jnp.sign(xmat[..., 0, 2] - xmat[..., 2, 0])
-        * jnp.sqrt(
-            jnp.maximum(1.0 - xmat[..., 0, 0] + xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
-        )
-        / 2.0
-    )
-    z = (
-        jnp.sign(xmat[..., 1, 0] - xmat[..., 0, 1])
-        * jnp.sqrt(
-            jnp.maximum(1.0 - xmat[..., 0, 0] - xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)
-        )
-        / 2.0
-    )
+    w = jnp.sqrt(jnp.maximum(1.0 + xmat[..., 0, 0] + xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)) / 2.0
+    x = jnp.sign(xmat[..., 2, 1] - xmat[..., 1, 2]) * jnp.sqrt(
+        jnp.maximum(1.0 + xmat[..., 0, 0] - xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
+    ) / 2.0
+    y = jnp.sign(xmat[..., 0, 2] - xmat[..., 2, 0]) * jnp.sqrt(
+        jnp.maximum(1.0 - xmat[..., 0, 0] + xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
+    ) / 2.0
+    z = jnp.sign(xmat[..., 1, 0] - xmat[..., 0, 1]) * jnp.sqrt(
+        jnp.maximum(1.0 - xmat[..., 0, 0] - xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)
+    ) / 2.0
     return jnp.stack([w, x, y, z], axis=-1)
