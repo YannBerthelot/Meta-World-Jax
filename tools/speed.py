@@ -21,6 +21,10 @@ auto-reset: "sync" steps every copy in one process (one core); "async" runs
 one process per copy, so it takes at most as many copies as the process
 has physical cores (others are skipped, and say so).
 
+With --resume, a rerun after an interruption (a shared card's fault)
+measures only the rows --out does not hold yet for this commit; without it
+every row is measured again and appended.
+
 Each row is one JSON line: the rate from the median of --repeats timed
 runs, the cores the side kept busy over them (cores_used: CPU seconds of
 the process and its workers over wall seconds), with the host, the CPU model
@@ -47,6 +51,13 @@ import time
 from curves import EPISODE_STEPS
 
 SIDES = ("mjx", "sync", "async")
+LABELS = {
+    "mjx": "metaworld-mjx",
+    "sync": "metaworld (sync)",
+    "async": "metaworld (async)",
+}
+# What makes a row: a rerun with --resume skips the rows --out holds for these.
+ROW = ("commit", "side", "task", "n_envs", "steps", "repeats", "seed")
 
 
 def cpu_ids(listing: str) -> set[int]:
@@ -123,6 +134,16 @@ def whole_episodes(steps: int) -> int:
     return steps // EPISODE_STEPS
 
 
+def measured(out: str) -> set[tuple]:
+    """The rows out holds (their ROW fields), for --resume."""
+    try:
+        with open(out) as rows:
+            lines = [json.loads(line) for line in rows if line.strip()]
+    except FileNotFoundError:
+        return set()
+    return {tuple(row.get(field) for field in ROW) for row in lines}
+
+
 def provenance(on_cpu: bool) -> dict:
     """same_policy's record of where a result ran, with the CPU and
     Gymnasium's version; a CPU side's device is the CPU."""
@@ -193,7 +214,7 @@ def mjx_rate(task: str, n_envs: int, steps: int, repeats: int, seed: int) -> dic
         jax.block_until_ready(compiled(states, key))
         seconds.append(time.perf_counter() - start)
     return {
-        "side": "metaworld-mjx",
+        "side": LABELS["mjx"],
         "naconmax": naconmax,
         "compile_seconds": round(compile_seconds, 1),
         "warmup_seconds": round(warmup_seconds, 2),
@@ -233,7 +254,7 @@ def metaworld_rate(
     used = (cpu_seconds(workers) - cpu) / sum(seconds)
     environments.close()
     return {
-        "side": f"metaworld ({mode})",
+        "side": LABELS[mode],
         "compile_seconds": 0.0,
         "seconds": seconds,
         "cores_used": round(used, 2),
@@ -251,9 +272,11 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=3, help="timed runs per row")
     parser.add_argument("--side", choices=SIDES, nargs="+", default=["mjx"])
     parser.add_argument("--out", default="speed.jsonl")
+    parser.add_argument("--resume", action="store_true", help="skip rows --out holds")
     arguments = parser.parse_args()
     whole_episodes(arguments.steps)
     cores = cpu()["cores"]
+    done = measured(arguments.out) if arguments.resume else set()
     for side in arguments.side:
         where = provenance(on_cpu=side != "mjx")
         for task in arguments.task:
@@ -262,6 +285,10 @@ def main() -> None:
                     print(f"{task} async {n_envs} envs: skipped, {cores} cores")
                     continue
                 timing = (task, n_envs, arguments.steps, arguments.repeats)
+                key = (where["commit"], LABELS[side], *timing, arguments.seed)
+                if key in done:
+                    print(f"{task} {side} {n_envs} envs: in {arguments.out} already")
+                    continue
                 if side == "mjx":
                     row = mjx_rate(*timing, arguments.seed)
                 else:

@@ -8,11 +8,12 @@ comma-separated CPU numbers and inclusive ranges "a-b", a trailing newline
 allowed.
 """
 
+import json
 import subprocess
 
 import pytest
 
-from speed import committed, cpu_ids, whole_episodes
+from speed import ROW, committed, cpu_ids, measured, whole_episodes
 
 
 @pytest.mark.parametrize(
@@ -80,3 +81,16 @@ def test_a_run_from_uncommitted_code_is_refused(checkout, path, text):
     (checkout / path).write_text(text)
     with pytest.raises(SystemExit):
         committed(checkout)
+
+
+def test_resume_skips_only_the_rows_this_commit_measured(tmp_path):
+    # Bug caught: a resumed run counting rows of another commit (or another
+    # batch size) as measured, leaving the plan's table with old code's rates.
+    row = dict(zip(ROW, ("abc", "metaworld-mjx", "reach-v3", 256, 1000, 3, 0)))
+    out = tmp_path / "speed.jsonl"
+    out.write_text(json.dumps({**row, "steps_per_second": 1.0}) + "\n")
+    held = measured(str(out))
+    assert ("abc", "metaworld-mjx", "reach-v3", 256, 1000, 3, 0) in held
+    assert ("def", "metaworld-mjx", "reach-v3", 256, 1000, 3, 0) not in held
+    assert ("abc", "metaworld-mjx", "reach-v3", 1024, 1000, 3, 0) not in held
+    assert measured(str(tmp_path / "none.jsonl")) == set()
