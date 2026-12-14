@@ -25,7 +25,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from same_policy import CONFIGS
+from same_policy import CONFIGS, _environment
 
 SLICES = {
     "hand": slice(0, 3),
@@ -159,6 +159,7 @@ def main() -> None:
             "task": arguments.task,
             "config": name,
             "commit": _commit(),
+            **_environment(),
             "states": n,
             "reset_obs_gap_max": max(reset_gaps),
             "obs_gap_max": {k: max(g[k] for g in gaps) for k in SLICES},

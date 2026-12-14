@@ -21,7 +21,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from same_policy import _commit
+from same_policy import _commit, _environment
 
 #: Room per world while measuring: far above anything a task needs, so that
 #: nothing is dropped while counting.
@@ -68,7 +68,7 @@ def measure(task: str, worlds: int, steps: int, seed: int) -> dict:
         "worlds": worlds,
         "steps": steps,
         "seed": seed,
-        "device": str(jax.devices()[0]),
+        **_environment(),
         "contacts_per_world_max": most_world,
         "contacts_total_max": most_total,
         "constraint_rows_per_world_max": most_rows,

@@ -60,6 +60,27 @@ def _commit() -> str:
     return rev
 
 
+def _environment() -> dict:
+    """Where a result ran: the device and the libraries that decide physics."""
+    import mujoco
+    import warp
+
+    return {
+        "device": str(jax.devices()[0]),
+        "device_kind": jax.devices()[0].device_kind,
+        "jax": jax.__version__,
+        "mujoco": mujoco.__version__,
+        "warp": warp.__version__,
+    }
+
+
+#: Contact slots per world when the tools vmap worlds. MuJoCo Warp gives all
+#: of them one buffer; the most any task's expert needs per world is in
+#: docs/checks.md (tools/warp_room.py), and mjx_env.step raises if a step
+#: runs out.
+CONTACTS_PER_WORLD = 64
+
+
 def wilson(successes: int, n: int, z: float = 1.645) -> tuple[float, float]:
     p = successes / n
     centre = (p + z * z / (2 * n)) / (1 + z * z / n)
@@ -131,7 +152,11 @@ def mjx_side(
     from metaworld_mjx import make
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig
 
-    config = SawyerXYZConfig(partially_observable=False, **overrides)
+    config = SawyerXYZConfig(
+        partially_observable=False,
+        naconmax=max(SawyerXYZConfig.naconmax, episodes * CONTACTS_PER_WORLD),
+        **overrides,
+    )
     env = make(task, config=config)
     reset = jax.jit(jax.vmap(env.reset))
     step = jax.jit(jax.vmap(env.step))
@@ -192,6 +217,7 @@ def main() -> None:
             "task": arguments.task,
             "config": name,
             "commit": _commit(),
+            **_environment(),
             "steps": arguments.steps,
             "seed": arguments.seed,
             "metaworld": reference,
