@@ -111,16 +111,14 @@ def training_env(side: str, task: str, seed: int):
 
 
 def seed_policy(agent, state):
-    """The policy of a train call's one seed, as Ajax's agent.policy builds
-    it. MuJoCo Warp keeps its contact buffers once for every environment and
-    seed, without the seeds' axis: those leaves stay whole (agent.policy
-    indexes every leaf, which fails on them)."""
-    import jax
-    from ajax.policy import Policy
-
-    seeds = jax.tree.leaves(state.rng)[0].shape[0]
-    one = jax.tree.map(lambda x: x[0] if x.shape[:1] == (seeds,) else x, state)
-    return Policy(agent.policy_parts(), one)
+    """The policy of a train call's one seed: Ajax's agent.policy, on the
+    state without the environment's, which a policy does not read. There
+    MuJoCo Warp keeps its contact buffers once for every environment and
+    seed, without the seeds' axis, and agent.policy indexes every leaf on
+    it; telling those leaves apart by shape would take a buffer whose first
+    length is the seed count for a seed axis."""
+    collector = state.collector_state.replace(_env_state=None)
+    return agent.policy(state.replace(collector_state=collector), 0)
 
 
 def episode_seed(seed: int, step: int, episode: int) -> int:
