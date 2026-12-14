@@ -433,15 +433,16 @@ def button_press_topdown_reward_v2(
     tcp: jax.Array,
     target_z: jax.Array,
     tcp_opened: jax.Array,
+    tcp_closed: jax.Array,
     init_tcp: jax.Array,
     obj_to_target_init: jax.Array,
 ) -> tuple[jax.Array, dict[str, jax.Array]]:
-    """v2 reward for top-down button press tasks."""
+    """v2 reward for top-down button press tasks. ``tcp_closed`` is the task's
+    own: Meta-World 3.1.2 computes it differently for the two tasks."""
     tcp_to_obj = jnp.linalg.norm(obj - tcp)
     tcp_to_obj_init = jnp.linalg.norm(obj - init_tcp)
     obj_to_target = jnp.abs(target_z - obj[2])
 
-    tcp_closed = 1.0 - tcp_opened
     near_button = reward_utils.tolerance(
         tcp_to_obj,
         bounds=(0.0, 0.01),

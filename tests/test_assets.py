@@ -1,4 +1,4 @@
-"""The model files are Meta-World 3.0.0's, byte for byte."""
+"""The model files are Meta-World 3.1.2's, byte for byte."""
 
 import hashlib
 from pathlib import Path
@@ -29,4 +29,4 @@ def test_assets_are_metaworlds_byte_for_byte():
 def test_metaworld_is_the_pinned_release():
     from importlib.metadata import version
 
-    assert version("metaworld") == "3.0.0"
+    assert version("metaworld") == "3.1.2"

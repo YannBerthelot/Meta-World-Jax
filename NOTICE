@@ -10,7 +10,7 @@ repository, https://github.com/AlgoForce-I/MTCWorldMJX, could not be reached
 on 2026-12-14. Every change since that commit is in this repository's history.
 
 The model files in src/metaworld_mjx/assets/ are Meta-World's
-(https://github.com/Farama-Foundation/Metaworld, release 3.0.0), unmodified,
+(https://github.com/Farama-Foundation/Metaworld, release 3.1.2), unmodified,
 Copyright (c) 2019 Meta-World Team, under the MIT License
 (LICENSES/MetaWorld.txt).
 
