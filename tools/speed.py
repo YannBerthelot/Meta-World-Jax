@@ -22,9 +22,11 @@ one process per copy, so it takes at most as many copies as the process
 has physical cores (others are skipped, and say so).
 
 Each row is one JSON line: the rate from the median of --repeats timed
-runs, with the host, the CPU model and core count, the device, the commit
-and the libraries' versions. A checkout with any change, an untracked file
-included, is refused: the recorded commit must be the code that ran.
+runs, the cores the side kept busy over them (cores_used: CPU seconds of
+the process and its workers over wall seconds), with the host, the CPU model
+and core count, the device, the commit and the libraries' versions. A
+checkout with any change, an untracked file included, is refused: the
+recorded commit must be the code that ran.
 
     python tools/speed.py --task reach-v3 --envs 1 256 4096 --side mjx
     JAX_PLATFORMS=cpu python tools/speed.py --task reach-v3 --envs 1 16 \
@@ -101,6 +103,18 @@ def committed(folder: pathlib.Path = pathlib.Path(__file__).parent) -> str:
     return git("rev-parse", "--short=12", "HEAD").strip()
 
 
+def cpu_seconds(workers=()) -> float:
+    """CPU seconds so far of this process (all its threads) and of the live
+    processes ``workers`` (async's, read from Linux's /proc/PID/stat)."""
+    own = os.times()
+    total = own.user + own.system
+    for pid in workers:
+        with open(f"/proc/{pid}/stat") as stat:
+            fields = stat.read().rsplit(")", 1)[1].split()
+        total += (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    return total
+
+
 def whole_episodes(steps: int) -> int:
     """--steps as 500-step episodes; anything else refused: a 100-step run
     would reset every 100 steps on one side and never on the other."""
@@ -173,7 +187,7 @@ def mjx_rate(task: str, n_envs: int, steps: int, repeats: int, seed: int) -> dic
     start = time.perf_counter()
     jax.block_until_ready(compiled(states, keys[1]))
     warmup_seconds = time.perf_counter() - start
-    seconds = []
+    seconds, cpu = [], cpu_seconds()
     for key in keys[2:]:
         start = time.perf_counter()
         jax.block_until_ready(compiled(states, key))
@@ -184,6 +198,7 @@ def mjx_rate(task: str, n_envs: int, steps: int, repeats: int, seed: int) -> dic
         "compile_seconds": round(compile_seconds, 1),
         "warmup_seconds": round(warmup_seconds, 2),
         "seconds": seconds,
+        "cores_used": round((cpu_seconds() - cpu) / sum(seconds), 2),
     }
 
 
@@ -208,14 +223,21 @@ def metaworld_rate(
     environments.reset(seed=seed)
     environments.action_space.seed(seed)
     actions = [environments.action_space.sample() for _ in range(steps)]
-    seconds = []
+    workers = [p.pid for p in getattr(environments, "processes", ())]
+    seconds, cpu = [], cpu_seconds(workers)
     for _ in range(repeats):
         start = time.perf_counter()
         for action in actions:
             environments.step(action)
         seconds.append(time.perf_counter() - start)
+    used = (cpu_seconds(workers) - cpu) / sum(seconds)
     environments.close()
-    return {"side": f"metaworld ({mode})", "compile_seconds": 0.0, "seconds": seconds}
+    return {
+        "side": f"metaworld ({mode})",
+        "compile_seconds": 0.0,
+        "seconds": seconds,
+        "cores_used": round(used, 2),
+    }
 
 
 def main() -> None:
@@ -252,14 +274,14 @@ def main() -> None:
                     repeats=arguments.repeats,
                     seed=arguments.seed,
                     steps_per_second=rate,
-                    cores_used={"sync": 1, "async": n_envs}.get(side, cores),
                     **where,
                 )
                 with open(arguments.out, "a") as out:
                     out.write(json.dumps(row) + "\n")
                 print(
                     f"{task:24} {row['side']:20} {n_envs:6} envs {rate:12,.0f} steps/s"
-                    f" (compile {row['compile_seconds']} s) on {row['device_kind']}",
+                    f" (compile {row['compile_seconds']} s, {row['cores_used']} cores"
+                    f" busy) on {row['device_kind']}",
                     flush=True,
                 )
 
