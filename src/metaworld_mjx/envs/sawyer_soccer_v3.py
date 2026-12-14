@@ -106,7 +106,9 @@ class SawyerSoccerEnvV3(SawyerXYZEnv):
         obj_to_target = jnp.linalg.norm(obj - info["goal_pos"])
         tcp_to_obj = jnp.linalg.norm(obj - tcp)
         metrics = {
-            "success": (target_to_obj <= 0.07).astype(jnp.float32),
+            # Meta-World's success reads compute_reward's fourth value, the
+            # unscaled distance to the goal, not the x-scaled one of the reward.
+            "success": (obj_to_target <= 0.07).astype(jnp.float32),
             "near_object": (tcp_to_obj <= 0.03).astype(jnp.float32),
             "grasp_success": jnp.array(0.0),
             "grasp_reward": object_grasped,
