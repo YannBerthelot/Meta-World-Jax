@@ -287,14 +287,19 @@ def sample_hstack_rand_vec(
     high: jax.Array,
     *,
     min_xy_dist: float = 0.15,
+    reference_xy: jax.Array | None = None,
 ) -> tuple[jax.Array, jax.Array]:
-    """Sample 6D [obj, goal] vector with optional XY separation constraint."""
+    """Sample 6D [obj, goal] vector with optional XY separation constraint.
+
+    The object is kept ``min_xy_dist`` from the drawn goal, or from
+    ``reference_xy`` for a task whose loop compares it with a fixed point."""
     key, subkey = jax.random.split(rng)
     vec = jax.random.uniform(subkey, shape=low.shape, minval=low, maxval=high)
 
     def cond_fn(carry):
         v, _ = carry
-        return jnp.linalg.norm(v[:2] - v[-3:-1]) < min_xy_dist
+        other = v[-3:-1] if reference_xy is None else reference_xy
+        return jnp.linalg.norm(v[:2] - other) < min_xy_dist
 
     def body_fn(carry):
         v, key = carry
