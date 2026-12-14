@@ -644,7 +644,9 @@ def summarise(results):
 
 def _count_class(d) -> str:
     """A contact count departure by pair, by which side has more, and by the
-    XX    within 10 um) or deeper."""
+    depth of that side's contacts: within a margin (dist > 0), shallow (all
+    within 0.1 mm, as deep as C's 1e-3 rad multi-point perturbation moves a
+    5 cm part's rim) or deeper."""
     c_more = d["count"][0] > d["count"][1]
     dist = d["dist"] if c_more else d["other_dist"]
     depth = ("margin" if max(dist) > 0 else "shallow" if min(dist) > -1e-4 else "deep") \
