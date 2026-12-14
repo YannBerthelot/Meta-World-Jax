@@ -289,6 +289,32 @@ def tasks_for_env(tasks: Sequence[Task], env_name: str) -> list[Task]:
     return [task for task in tasks if task.env_name == env_name]
 
 
+def _draw_rand_vecs(env: SawyerXYZEnv, key: jax.Array, n: int) -> np.ndarray:
+    def draw(key):
+        """Reproduce ``reset()``'s ``rand_vec`` without running physics."""
+        _, reset_rng, vec_rng = jax.random.split(key, 3)
+        reset_state = env.sample_reset_state(reset_rng)
+        return env._sample_rand_vec(vec_rng, reset_state.get("rand_vec"))
+
+    keys = jax.random.split(key, n)
+    return np.asarray(jax.jit(jax.vmap(draw))(keys), dtype=np.float64)
+
+
+def sample_rand_vecs(
+    env_name: str,
+    n: int,
+    key: jax.Array,
+    config: SawyerXYZConfig | None = None,
+) -> np.ndarray:
+    """``n`` reset vectors drawn as an unfrozen ``reset`` draws them.
+
+    The benchmarks draw their goals this way, then refuse a set with repeats
+    (Meta-World's ``_make_tasks``); here repeats are kept, as many draws of a
+    one-entry reset space in float32 are bound to repeat.
+    """
+    return _draw_rand_vecs(make(env_name, config=config), key, n)
+
+
 def _make_tasks(
     env_names: Sequence[str],
     *,
@@ -307,18 +333,8 @@ def _make_tasks(
     tasks: list[Task] = []
     for env_name in env_names:
         env = make(env_name, config=base_config)
-
-        def _sample_rand_vec(key, env=env):
-            """Reproduce ``reset()``'s ``rand_vec`` without running physics."""
-            _, reset_rng, vec_rng = jax.random.split(key, 3)
-            reset_state = env.sample_reset_state(reset_rng)
-            return env._sample_rand_vec(vec_rng, reset_state.get("rand_vec"))
-
         rng, batch_rng = jax.random.split(rng)
-        keys = jax.random.split(batch_rng, n_goals)
-        rand_vecs = np.asarray(
-            jax.jit(jax.vmap(_sample_rand_vec))(keys), dtype=np.float64
-        )
+        rand_vecs = _draw_rand_vecs(env, batch_rng, n_goals)
 
         unique_task_rand_vecs = np.unique(rand_vecs, axis=0)
         if unique_task_rand_vecs.shape[0] != n_goals:
@@ -913,5 +929,6 @@ __all__ = [
     "rand_vecs_for_env",
     "reset_for_task",
     "rollout",
+    "sample_rand_vecs",
     "tasks_for_env",
 ]

@@ -1,12 +1,13 @@
 """The benchmarks draw Meta-World's goals, show or hide them as Meta-World does,
 and end ML test episodes at success.
 
-The oracle is Meta-World 3.0.0:
+The oracle is Meta-World 3.1.2:
 
-- ``_make_tasks`` (metaworld/__init__.py) draws each task's reset vectors by
-  resetting the environment unfrozen: uniform on its ``_random_reset_space``
-  (sawyer_xyz_env.py, ``_get_state_rand_vec``), drawn again by
-  ``reset_model``'s rejection loop until accepted (e.g. sawyer_reach_v3.py:127).
+- ``_make_tasks`` (metaworld/__init__.py:114) draws each task's reset vectors
+  by resetting the environment unfrozen: uniform on its
+  ``_random_reset_space`` (sawyer_xyz_env.py:697, ``_get_state_rand_vec``),
+  drawn again by ``reset_model``'s rejection loop until accepted (e.g.
+  sawyer_reach_v3.py:127).
   The port draws with its own JAX generator, so a seed gives Meta-World's
   distribution, not its vectors. Every vector must lie in the reset space and
   be one Meta-World's own loop accepts, and the port's draws and Meta-World's
@@ -123,8 +124,10 @@ def metaworld_reset_space(task: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 def port_draws(task: str, n: int, seed: int) -> np.ndarray:
-    tasks = mb.MT1(task, seed=seed, n_goals=n).train_tasks
-    return np.asarray(mb.rand_vecs_for_env(tasks, task), dtype=np.float64)
+    """``n`` of the port's reset vectors, repeats kept: the benchmarks refuse
+    repeated goals, and a one-entry reset space drawn in float32 repeats
+    within a few thousand draws."""
+    return mb.sample_rand_vecs(task, n, jax.random.key(seed))
 
 
 def nearest_goal(vectors: np.ndarray, n: int) -> np.ndarray:
@@ -138,6 +141,9 @@ def nearest_goal(vectors: np.ndarray, n: int) -> np.ndarray:
 
 
 def check_in_reset_space(task: str, vectors: np.ndarray) -> None:
+    """Every vector inside Meta-World's reset box. Catches a bound wider than
+    Meta-World's or shifted out of it, not a narrower one (a sampler that
+    never reaches part of the box): the law test catches that."""
     low, high = metaworld_reset_space(task)
     assert vectors.shape[1:] == low.shape
     below = np.max(low - vectors, axis=0)
@@ -147,6 +153,11 @@ def check_in_reset_space(task: str, vectors: np.ndarray) -> None:
 
 
 def check_accepted(task: str, vectors: np.ndarray) -> None:
+    """Meta-World's rejection loop takes every vector. Catches the port
+    accepting what Meta-World refuses (no loop, a threshold below
+    Meta-World's, other points compared), not the port refusing what
+    Meta-World accepts (a threshold above Meta-World's): the law test on the
+    object-goal distance catches that."""
     refused = np.flatnonzero(~metaworld_accepts(task, vectors))
     assert refused.size == 0, (task, vectors[refused])
 
@@ -174,12 +185,14 @@ def check_same_distribution(task: str, n: int, seed: int) -> None:
 
 @pytest.mark.parametrize("task", SAMPLERS)
 def test_goals_lie_in_metaworld_reset_space_and_pass_its_rejection_loop(task):
-    """Catches a reset bound copied wrong from Meta-World, or a rejection loop
-    missing, with the wrong threshold or comparing the wrong points: goals
-    Meta-World never draws, some of which its own reset would loop on.
-    sweep-into's loop compared the object with the drawn goal instead of the
-    fixed one, so that 0.03% of its draws were goals Meta-World refuses: of
-    20000 draws, those nearest their goal are offered to Meta-World's loop."""
+    """Catches goals Meta-World never draws, some of which its own reset
+    would loop on: a reset bound wider than Meta-World's, or a rejection loop
+    missing, with a threshold below Meta-World's or comparing the wrong
+    points. sweep-into's loop compared the object with the drawn goal instead
+    of the fixed one, so that 0.03% of its draws were goals Meta-World
+    refuses: of 20000 draws, the 200 nearest their goal are offered to
+    Meta-World's loop. A bound narrower than Meta-World's or a threshold above
+    it passes here; the law tests catch those."""
     vectors = port_draws(task, 20000, seed=0)
     check_in_reset_space(task, vectors)
     check_accepted(task, nearest_goal(vectors, 200))
@@ -188,9 +201,12 @@ def test_goals_lie_in_metaworld_reset_space_and_pass_its_rejection_loop(task):
 @pytest.mark.parametrize("task", ["box-close-v3", "coffee-push-v3"])
 def test_goals_follow_metaworld_distribution(task):
     """Catches a sampler that stays in bounds and passes the loop but draws
-    with another law: a loop that clips instead of drawing again, or entries
-    drawn from a narrower range. Meta-World's loops refuse about 60% of the
-    uniform draws on these two tasks, the most of any."""
+    with another law: a loop that clips instead of drawing again, a threshold
+    above Meta-World's, or entries drawn from a narrower range. With 400 draws
+    a side the two-sample KS test at ALPHA refuses at D > 0.175, so it detects
+    a law moved by a quarter of an entry's range, not a small move. Meta-World's loops
+    refuse about 60% of the uniform draws on these two tasks, the most of
+    any."""
     check_same_distribution(task, n=400, seed=0)
 
 
@@ -210,9 +226,10 @@ def test_every_mt50_goal_lies_in_metaworld_reset_space_and_passes_its_loop():
 @pytest.mark.slow
 @pytest.mark.parametrize("task", list(ENV_CLS_MAP))
 def test_goals_follow_metaworld_distribution_on_every_task(task):
-    """Catches, on any task, goals in bounds but with another law, and goals
-    Meta-World's loop refuses even where they are rare: of 100000 draws, the
-    1000 nearest their goal are offered to it."""
+    """Catches, on any task, goals in bounds but with another law (2000 draws
+    a side: KS refuses at D > 0.078, a law moved by a tenth of an entry's
+    range), and goals Meta-World's loop refuses even where they are rare: of
+    100000 draws, the 1000 nearest their goal are offered to it."""
     check_same_distribution(task, n=2000, seed=1)
     vectors = port_draws(task, 100_000, seed=2)
     check_in_reset_space(task, vectors)
@@ -240,20 +257,6 @@ def test_ml1_draws_its_test_goals_with_the_next_seed():
         mb.rand_vecs_for_env(test, "reach-v3"),
         mb.rand_vecs_for_env(next_train, "reach-v3"),
     )
-
-
-def test_ml10_tests_on_its_five_held_out_tasks_with_goals_hidden():
-    """Catches an ML benchmark whose test tasks include train tasks, miss
-    Meta-World's 50 goals per test task, or show the goal; and an MT one that
-    hides it (Meta-World: _MT_OVERRIDE, _ML_OVERRIDE)."""
-    ml10 = mb.ML10(seed=0)
-    assert [t.env_name for t in ml10.test_tasks] == [
-        name for name in mb.ML10_TEST_ENV_NAMES for _ in range(50)
-    ]
-    assert not {t.env_name for t in ml10.test_tasks} & set(ml10.train_classes)
-    assert all(t.partially_observable for t in ml10.train_tasks + ml10.test_tasks)
-    mt1 = mb.MT1("reach-v3", seed=0)
-    assert not any(t.partially_observable for t in mt1.train_tasks)
 
 
 def metaworld_lists() -> dict[str, tuple[list[str], list[str]]]:
@@ -288,6 +291,28 @@ def test_benchmark_task_lists_are_metaworlds():
         assert list(ours[name][1]) == test, name
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["MT10", "MT25", "MT50", "ML10", "ML25", "ML45"])
+def test_benchmark_holds_metaworlds_tasks_goal_shown_in_mt_hidden_in_ml(name):
+    """Catches a benchmark class built from another list than Meta-World's
+    (ML10's test tasks among its train tasks, say), without Meta-World's 50
+    goals a task, or with the goal shown in ML or hidden in MT (Meta-World:
+    _MT_OVERRIDE, _ML_OVERRIDE)."""
+    train, test = metaworld_lists()[name]
+    benchmark = getattr(mb, name)(seed=0)
+    assert list(benchmark.train_classes) == train
+    assert list(benchmark.test_classes) == test
+    assert [t.env_name for t in benchmark.train_tasks] == [
+        task for task in train for _ in range(50)
+    ]
+    assert [t.env_name for t in benchmark.test_tasks] == [
+        task for task in test for _ in range(50)
+    ]
+    hidden = name.startswith("ML")
+    tasks = benchmark.train_tasks + benchmark.test_tasks
+    assert all(t.partially_observable == hidden for t in tasks)
+
+
 def test_ml_test_and_train_makers_are_configured_as_metaworlds():
     """Catches ML test episodes that run past success, train episodes that end
     at it, or a task order other than Meta-World's pseudorandom cycling."""
@@ -314,6 +339,7 @@ def metaworld_goal_observations(task: str, rand_vec: tuple, observable: bool):
     return obs[36:], stepped[36:]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("observable", [True, False], ids=["MT", "ML"])
 def test_goal_is_observed_in_mt_and_hidden_in_ml(observable):
     """Catches an MT benchmark built goal-hidden (its policy cannot tell its 50
@@ -339,6 +365,7 @@ def test_goal_is_observed_in_mt_and_hidden_in_ml(observable):
         )
 
 
+@pytest.mark.slow
 def test_ml_test_episode_ends_at_first_success_and_restarts_its_task():
     """Catches terminate_on_success ignored (ML test episodes then run to 500
     steps and count late successes), set before success, or a done lane not
