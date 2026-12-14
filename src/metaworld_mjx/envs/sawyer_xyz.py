@@ -403,7 +403,14 @@ class SawyerXYZEnv(abc.ABC):
             ),
         )
 
-        reward, step_metrics = self.compute_reward(data, action, state.info)
+        # Meta-World's init_left_pad and init_right_pad are views into
+        # data.xpos (SawyerXYZEnv.__init__ stores get_body_com(...), which
+        # returns a view, and pick-place stores one again at reset), so every
+        # reward that reads them reads the pads' current positions.
+        reward_info = dict(state.info)
+        reward_info["init_left_pad"] = data.xpos[self._leftpad_body_id]
+        reward_info["init_right_pad"] = data.xpos[self._rightpad_body_id]
+        reward, step_metrics = self.compute_reward(data, action, reward_info)
         path_length = state.info["path_length"] + 1
         truncated = path_length >= self.config.max_path_length
 
