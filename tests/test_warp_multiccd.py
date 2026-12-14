@@ -4,10 +4,11 @@ C MuJoCo 3.10 finds up to five contact points for a box on a cylinder (one,
 then four perturbed searches, warp_multiccd.py); unpatched MuJoCo Warp finds
 one. A puck-sized cylinder (radius and half-height 2 cm, as Meta-World's
 objGeom) is set on a box in random poses, a third each of any orientation,
-nearly cap-down and nearly side-down, at depths of 0.2 to 2 mm, and both
-simulators detect its contacts. Shallower contacts are left out: there
-MuJoCo Warp's GJK, which lacks C's intersection fallback, stops before it
-finds some overlaps (docs/differences.md), a separate difference.
+nearly cap-down and nearly side-down, and both simulators detect its
+contacts: at depths of 0.2 to 2 mm, and at 1 to 50 micrometres, where
+MuJoCo Warp's GJK and the start of its EPA missed overlaps that C finds
+(warp_gjk.py). Both patches are on, as SawyerXYZEnv applies them, and before
+either test builds a kernel.
 
 Tolerances: the counts are compared per pose, and float32 against float64
 puts a new point on either side of C's distinctness threshold (1e-3 of the
@@ -22,6 +23,7 @@ import mujoco
 import numpy as np
 from mujoco import mjx
 
+from metaworld_mjx.warp_gjk import patch_warp_gjk_intersect
 from metaworld_mjx.warp_multiccd import patch_warp_convex_search
 
 RADIUS = HALF_HEIGHT = 0.02
@@ -41,7 +43,7 @@ def lowest_point(axis: np.ndarray) -> np.ndarray:
     return np.sign(down @ axis) * HALF_HEIGHT * axis + rim
 
 
-def random_poses(rng: np.random.Generator) -> np.ndarray:
+def random_poses(rng: np.random.Generator, depths: tuple[float, float]) -> np.ndarray:
     cap_down = np.array([1.0, 0.0, 0.0, 0.0])
     side_down = np.array([np.cos(np.pi / 4), np.sin(np.pi / 4), 0.0, 0.0])
     poses = []
@@ -56,17 +58,15 @@ def random_poses(rng: np.random.Generator) -> np.ndarray:
         mat = np.zeros(9)
         mujoco.mju_quat2Mat(mat, quat)
         lowest = lowest_point(mat.reshape(3, 3)[:, 2])
-        height = -lowest[2] - rng.uniform(2e-4, 2e-3)
+        height = -lowest[2] - rng.uniform(*depths)
         poses.append(np.r_[rng.uniform(-0.05, 0.05, size=2), height, quat])
     return np.array(poses)
 
 
-def test_cylinder_on_box_gets_c_mujocos_contact_points():
-    """Catches the search being off (one point a pose, against C's 3-5) or
-    finding other points than C's."""
-    assert patch_warp_convex_search()
+def contact_points(poses: np.ndarray) -> tuple[list, list]:
+    """Each pose's contact positions, in C MuJoCo and in MuJoCo Warp."""
+    assert patch_warp_convex_search() and patch_warp_gjk_intersect()
     model = mujoco.MjModel.from_xml_string(XML)
-    poses = random_poses(np.random.default_rng(0))
 
     data = mujoco.MjData(model)
     c_points = []
@@ -84,11 +84,46 @@ def test_cylinder_on_box_gets_c_mujocos_contact_points():
     n = int(np.asarray(impl.nacon).reshape(-1)[0])
     world = np.asarray(impl.contact__worldid)[:n]
     positions = np.asarray(impl.contact__pos)[:n]
-    warp_points = [positions[world == i] for i in range(POSES)]
+    return c_points, [positions[world == i] for i in range(POSES)]
+
+
+def test_cylinder_on_box_gets_c_mujocos_contact_points():
+    """Catches the search being off (one point a pose, against C's 3-5) or
+    finding other points than C's."""
+    c_points, warp_points = contact_points(
+        random_poses(np.random.default_rng(0), depths=(2e-4, 2e-3))
+    )
 
     c_counts = np.array([len(p) for p in c_points])
     warp_counts = np.array([len(p) for p in warp_points])
     assert c_counts.mean() > 3  # the poses do exercise the search
+    assert np.mean(c_counts == warp_counts) >= 0.95
+    near = [
+        np.min(np.linalg.norm(c - w, axis=1)) <= 1e-3
+        for c, ws in zip(c_points, warp_points, strict=True)
+        for w in ws
+    ]
+    assert np.mean(near) >= 0.95
+
+
+def test_shallow_cylinder_on_box_touches_as_in_c_mujoco():
+    """Catches MuJoCo Warp's GJK stopping short or its EPA giving up on the
+    tetrahedron (warp_gjk.py off): unpatched, a cylinder resting 1 to 50
+    micrometres deep in a box gets no contact in a fifth of these poses, and
+    a point fewer than C's in a quarter.
+
+    Touching must agree in 98% of poses: the shallowest is 1 micrometre deep,
+    300 times float32's resolution on centimetre geoms (3e-9 m), so rounding
+    alone should not flip one; 2% leaves room for float32 reductions that
+    differ between platforms. Counts and positions as in the test above."""
+    c_points, warp_points = contact_points(
+        random_poses(np.random.default_rng(1), depths=(1e-6, 5e-5))
+    )
+
+    c_counts = np.array([len(p) for p in c_points])
+    warp_counts = np.array([len(p) for p in warp_points])
+    assert c_counts.min() > 0  # C finds every overlap
+    assert np.mean((warp_counts > 0) == (c_counts > 0)) >= 0.98
     assert np.mean(c_counts == warp_counts) >= 0.95
     near = [
         np.min(np.linalg.norm(c - w, axis=1)) <= 1e-3
