@@ -18,6 +18,12 @@ later ones are what a further chunk costs. Each line also records the host,
 the CPU and its cores, the device, the commit (a checkout with any change
 is refused), Ajax's commit and the libraries' versions.
 
+With --resume, each chunk's state is saved (OUT.ckpt/) and a rerun after an
+interruption trains only the chunks OUT does not hold for this run and
+commit, from the last one saved; ``fresh`` marks a chunk that a new process
+began with (its time includes compilation). Without --resume every run
+starts from step 0, as a timed run must.
+
 Sides (curves.SIDES):
 - metaworld: Gymnasium's Meta-World/MT1 on C MuJoCo, stepped in Python by
   Ajax's GymnasiumEnv, which steps its n_envs copies one after another in
@@ -34,6 +40,8 @@ Needs Ajax (``ajax-rl[playground]``).
 import argparse
 import json
 import os
+import pathlib
+import shutil
 import time
 from importlib.metadata import distribution
 
@@ -59,10 +67,12 @@ def main() -> None:
     parser.add_argument("--chunks", type=int, default=2)
     parser.add_argument("--n-envs", type=int, help="SAC's n_envs (default: Ajax's)")
     parser.add_argument("--out", default="train_cost.jsonl")
+    parser.add_argument("--resume", action="store_true", help="go on from OUT.ckpt/")
     arguments = parser.parse_args()
 
     import ajax
     import jax
+    from ajax.checkpoint import load_checkpoint, save_checkpoint
 
     where = provenance(on_cpu=False)  # the agent's device
     env = training_env(arguments.side, arguments.task, arguments.seed)
@@ -85,39 +95,58 @@ def main() -> None:
         ajax=ajax_commit(),
         xla_flags=os.environ.get("XLA_FLAGS", ""),
     )
+    run = {"task": arguments.task, "side": arguments.side, "seed": arguments.seed}
+    run.update(chunk_steps=arguments.chunk, chunks=arguments.chunks)
+    run.update({key: where[key] for key in ("commit", "ajax", "n_envs")})
+    out, folder = pathlib.Path(arguments.out), pathlib.Path(arguments.out + ".ckpt")
+    rows = [json.loads(line) for line in out.open()] if out.exists() else []
+    held = [r for r in rows if all(r.get(k) == v for k, v in run.items())]
+    first = held[-1]["chunk"] + 1 if arguments.resume and held else 0
+    if first == arguments.chunks:
+        print(f"{out} holds this run's {first} chunks", flush=True)
+        return
+    if not (folder / f"{first}.pkl").exists():
+        first = 0
+    train = {"logging_config": None, "total_timesteps": horizon}
     state = None
-    for index in range(arguments.chunks):
+    if first:
+        state = load_checkpoint(agent, str(folder / f"{first}.pkl"), **train)
+    for index in range(first, arguments.chunks):
         cpu, began = cpu_seconds(), time.perf_counter()
         state, _ = agent.train(
             seed=[arguments.seed],
             n_timesteps=arguments.chunk,
             initial_state=state,
-            logging_config=None,
-            total_timesteps=horizon,
+            **train,
         )
         jax.block_until_ready(state)
         seconds, cpu = time.perf_counter() - began, cpu_seconds() - cpu
+        if arguments.resume:
+            folder.mkdir(exist_ok=True)
+            save_checkpoint(state, str(folder / f"{index + 1}.tmp"))
+            (folder / f"{index + 1}.tmp").replace(folder / f"{index + 1}.pkl")
+            (folder / f"{index}.pkl").unlink(missing_ok=True)
         row = {
-            "task": arguments.task,
-            "side": arguments.side,
-            "seed": arguments.seed,
+            **run,
+            **where,
             "chunk": index,
+            "fresh": index == first,
             "start": index * arguments.chunk,
             "end": (index + 1) * arguments.chunk,
             "wall_s": seconds,
             "hours_per_100k": seconds / arguments.chunk * 1e5 / 3600,
             "cpu_s": cpu,
             "cores_used": round(cpu / seconds, 2),
-            **where,
         }
-        with open(arguments.out, "a") as out:
-            out.write(json.dumps(row) + "\n")
+        with out.open("a") as file:
+            file.write(json.dumps(row) + "\n")
         print(
             f"{arguments.task} {arguments.side} seed {arguments.seed} chunk {index}:"
             f" {seconds:,.0f} s, {row['hours_per_100k']:.3f} h per 100k steps,"
             f" {row['cores_used']} cores busy, {where['gpus']} GPU",
             flush=True,
         )
+    shutil.rmtree(folder, ignore_errors=True)  # the run is whole: no resume left
 
 
 if __name__ == "__main__":
