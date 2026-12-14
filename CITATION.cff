@@ -1,0 +1,66 @@
+cff-version: 1.2.0
+message: >-
+  If you use metaworld-mjx, please cite it with the exact version (or commit)
+  you used, together with Meta-World, which defines the tasks, and MTCWorldMJX,
+  the port it is derived from.
+title: "metaworld-mjx: Meta-World's v3 tasks stepped in JAX on MuJoCo Warp"
+type: software
+license: Apache-2.0
+version: 0.1.0.dev0
+authors:
+  - name: "metaworld-mjx authors"
+references:
+  - type: software
+    title: "MTCWorldMJX: JAX-Native MetaWorld v3 Environments on MuJoCo MJX"
+    authors:
+      - name: "MTCWorldMJX contributors"
+    version: 0.4.0
+    year: 2026
+    license: Apache-2.0
+    url: "https://pypi.org/project/MTCWorldMJX/0.4.0/"
+    notes: >-
+      Source distribution mtcworldmjx-0.4.0.tar.gz, sha256
+      0549d22d629bed896cda2075ed3ae61bd459e6c56d3a831121b8f7a5355bcd50,
+      imported unmodified as this repository's first commit.
+  - type: conference-paper
+    title: "Meta-World: A Benchmark and Evaluation for Multi-Task and Meta Reinforcement Learning"
+    authors:
+      - family-names: Yu
+        given-names: Tianhe
+      - family-names: Quillen
+        given-names: Deirdre
+      - family-names: He
+        given-names: Zhanpeng
+      - family-names: Julian
+        given-names: Ryan
+      - family-names: Hausman
+        given-names: Karol
+      - family-names: Finn
+        given-names: Chelsea
+      - family-names: Levine
+        given-names: Sergey
+    collection-title: "Conference on Robot Learning"
+    year: 2019
+    volume: 100
+    start: 1094
+    end: 1100
+  - type: software
+    title: "Meta-World"
+    authors:
+      - name: "Farama Foundation"
+    version: 3.0.0
+    url: "https://github.com/Farama-Foundation/Metaworld"
+  - type: conference-paper
+    title: "MuJoCo: A physics engine for model-based control"
+    authors:
+      - family-names: Todorov
+        given-names: Emanuel
+      - family-names: Erez
+        given-names: Tom
+      - family-names: Tassa
+        given-names: Yuval
+    collection-title: "2012 IEEE/RSJ International Conference on Intelligent Robots and Systems"
+    year: 2012
+    start: 5026
+    end: 5033
+    doi: 10.1109/IROS.2012.6386109
