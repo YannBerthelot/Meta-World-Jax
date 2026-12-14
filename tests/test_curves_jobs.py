@@ -1,16 +1,22 @@
-"""tools/curves_jobs.py sizes each job from the pilot's chunk records.
+"""tools/curves_jobs.py sizes each job from the pilot's chunk records and pins
+it to a clean clone.
 
 Contract (its docstring): RAM and VRAM are the largest peak a pilot chunk
 measured times --margin (VRAM with 1 GB more, for the CUDA context and
 Warp), in half GB rounded up; hours are --steps at the slowest pilot rate,
 a chunk after the first, times --hours-margin, rounded up; one job per side,
-task and seed, ids carrying --tag. Expected values worked by hand below.
+task and seed, ids carrying --tag; each job runs in the clone and refuses
+unless it is at the commit read when the files were made, unchanged; a
+clone with changes or added files is refused. Expected values worked by
+hand below.
 """
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import tomllib
 
 from curves_jobs import main
@@ -23,9 +29,8 @@ def chunk(side, start, end, wall_s, rss_gb, device_gb):
             "rss_gb": rss_gb, "device_peak_gb": device_gb}  # fmt: skip
 
 
-def test_jobs_take_the_pilots_peak_memory_and_slowest_steady_rate(
-    tmp_path, monkeypatch
-):
+@pytest.fixture
+def setup(tmp_path):
     pilot = []
     for side, device_gb in (("metaworld", 0.0), ("metaworld-mjx", 2.0)):
         path = tmp_path / f"{side}.chunks.jsonl"
@@ -35,16 +40,30 @@ def test_jobs_take_the_pilots_peak_memory_and_slowest_steady_rate(
                 chunk(side, 50_000, 100_000, 500, 1.2, device_gb)]  # fmt: skip
         path.write_text("\n".join(json.dumps(r) for r in rows))
         pilot.append(str(path))
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(REPO), str(clone)], check=True)
+    head = subprocess.run(
+        ["git", "-C", str(clone), "rev-parse", "HEAD"],
+        check=True, capture_output=True, text=True,
+    ).stdout.strip()  # fmt: skip
+    argv = ["curves_jobs.py", "--pilot", *pilot, "--repo", str(clone),
+            "--runs", str(tmp_path / "runs"), "--out", str(tmp_path / "jobs")]  # fmt: skip
+    return tmp_path, clone, head, argv
+
+
+def jobs(tmp_path):
     out = tmp_path / "jobs"
-    monkeypatch.setattr(sys, "argv", [
-        "curves_jobs.py", "--pilot", *pilot, "--repo", str(REPO),
-        "--runs", str(tmp_path / "runs"), "--out", str(out), "--tag", "t",
-        "--tasks", "reach-v3", "push-v3", "--seeds", "3",
-    ])  # fmt: skip
+    return [tomllib.loads((out / f"{side}.jobs.toml").read_text())["jobs"]
+            for side in ("metaworld", "metaworld-mjx")]  # fmt: skip
+
+
+def test_jobs_take_the_pilots_peak_memory_and_slowest_steady_rate(setup, monkeypatch):
+    tmp_path, _, _, argv = setup
+    monkeypatch.setattr(sys, "argv", [*argv, "--tag", "t", "--tasks", "reach-v3",
+                                      "push-v3", "--seeds", "3"])  # fmt: skip
     main()
 
-    cpu = tomllib.loads((out / "metaworld.jobs.toml").read_text())["jobs"]
-    gpu = tomllib.loads((out / "metaworld-mjx.jobs.toml").read_text())["jobs"]
+    cpu, gpu = jobs(tmp_path)
     assert len(cpu) == len(gpu) == 6
     assert len({job["id"] for job in cpu + gpu}) == 12
     assert all("-t-" in job["id"] for job in cpu + gpu)
@@ -53,3 +72,29 @@ def test_jobs_take_the_pilots_peak_memory_and_slowest_steady_rate(
     # (2 GB + 1) x 1.5 = 4.5.
     assert {(j["vram_gb"], j["gpu"]) for j in gpu} == {(4.5, "any")}
     assert all(j["checkpoint"] and j["env"]["JAX_PLATFORMS"] == "cpu" for j in cpu)
+
+
+def test_a_job_runs_only_in_the_clone_at_its_commit_unchanged(setup, monkeypatch):
+    """Catches a job that would run whatever the clone holds when it starts:
+    the command must refuse once a file there is added, before running."""
+    tmp_path, clone, head, argv = setup
+    monkeypatch.setattr(sys, "argv", [*argv, "--tag", "t", "--tasks", "reach-v3",
+                                      "--seeds", "1"])  # fmt: skip
+    main()
+    command = jobs(tmp_path)[0][0]["cmd"]
+    assert jobs(tmp_path)[0][0]["cwd"] == str(clone)
+    (clone / "added.py").write_text("")
+    refused = subprocess.run(
+        command, cwd=clone, capture_output=True, text=True, check=False
+    )
+    assert refused.returncode == 2
+    log = (tmp_path / "runs" / "metaworld-reach-v3-0.log").read_text()
+    assert f"not {head}" in log and "exit" not in log  # curves.py never ran
+
+
+def test_a_clone_with_an_added_file_is_refused(setup, monkeypatch):
+    _, clone, _, argv = setup
+    (clone / "added.py").write_text("")
+    monkeypatch.setattr(sys, "argv", [*argv, "--tag", "t"])
+    with pytest.raises(SystemExit, match="added files"):
+        main()
