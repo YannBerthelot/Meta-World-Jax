@@ -16,6 +16,12 @@ from metaworld_mjx.utils import reward as reward_utils
 
 class _SawyerPlateSlideBase(SawyerXYZEnv):
     TARGET_RADIUS = 0.05
+    #: Whether Meta-World's reset moves the cabinet (body puck_goal) to the
+    #: goal. plate-slide-v3 sets model.body_pos; plate-slide-back-v3 and
+    #: plate-slide-side-v3 write data.xpos instead, which Meta-World's next
+    #: forward pass recomputes from the model, so their cabinet stays where
+    #: the model file puts it, and only the goal site moves.
+    MOVES_CABINET = True
 
     def __init__(self, config: SawyerXYZConfig | None = None):
         super().__init__(config)
@@ -57,9 +63,13 @@ class _SawyerPlateSlideBase(SawyerXYZEnv):
         return self.reset_state_from_rand_vec(vec)
 
     def apply_reset_state(self, model, data, reset_state):
-        body_pos = model.body_pos.at[self._puck_goal_body_id].set(reset_state["goal_pos"])
         site_pos = model.site_pos.at[self._goal_site_id].set(reset_state["goal_pos"])
-        model = model.replace(body_pos=body_pos, site_pos=site_pos)
+        model = model.replace(site_pos=site_pos)
+        if self.MOVES_CABINET:
+            body_pos = model.body_pos.at[self._puck_goal_body_id].set(
+                reset_state["goal_pos"]
+            )
+            model = model.replace(body_pos=body_pos)
         data = self._set_puck_slide(data, reset_state["slide_xy"])
         return model, data
 
@@ -129,6 +139,8 @@ class SawyerPlateSlideEnvV3(_SawyerPlateSlideBase):
 
 
 class SawyerPlateSlideBackEnvV3(_SawyerPlateSlideBase):
+    MOVES_CABINET = False  # see _SawyerPlateSlideBase
+
     @property
     def xml_path(self):
         from metaworld_mjx.asset_paths import sawyer_xml_path
@@ -166,6 +178,8 @@ class SawyerPlateSlideBackEnvV3(_SawyerPlateSlideBase):
 
 
 class SawyerPlateSlideSideEnvV3(_SawyerPlateSlideBase):
+    MOVES_CABINET = False  # see _SawyerPlateSlideBase
+
     @property
     def xml_path(self):
         from metaworld_mjx.asset_paths import sawyer_xml_path

@@ -44,7 +44,8 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--durations=10"
+addopts = "--durations=10 -m 'not slow'"
+markers = ["slow: tests over all 50 tasks, minutes on a CPU; run with -m slow"]
 
 [tool.ruff]
 line-length = 88
