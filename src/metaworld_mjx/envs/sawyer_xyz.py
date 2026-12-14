@@ -47,11 +47,14 @@ class SawyerXYZEnv(abc.ABC):
     def __init__(self, config: SawyerXYZConfig | None = None):
         self.config = config or SawyerXYZConfig()
         if self.config.impl == "warp":
-            # C MuJoCo's contacts for a box on a cylinder and similar pairs
-            # (docs/differences.md); applied before Warp builds a kernel.
+            # C MuJoCo's contacts for a box on a cylinder and similar pairs,
+            # and for shallow overlaps (docs/differences.md); applied before
+            # Warp builds a kernel.
+            from metaworld_mjx.warp_gjk import patch_warp_gjk_intersect
             from metaworld_mjx.warp_multiccd import patch_warp_convex_search
 
             patch_warp_convex_search()
+            patch_warp_gjk_intersect()
         self._mj_model = mjx_env.load_mj_model(
             str(self.xml_path),
             timestep=self.config.sim_dt,
