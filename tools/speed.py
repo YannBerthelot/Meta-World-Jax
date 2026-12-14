@@ -233,6 +233,7 @@ def metaworld_rate(
     if mode == "async":
         # Fresh interpreters: forking a process that holds JAX's threads can hang.
         options["context"] = "spawn"
+    start = time.perf_counter()
     environments = gymnasium.make_vec(
         "Meta-World/MT1",
         num_envs=n_envs,
@@ -242,6 +243,7 @@ def metaworld_rate(
         seed=seed,
     )
     environments.reset(seed=seed)
+    setup_seconds = time.perf_counter() - start
     environments.action_space.seed(seed)
     actions = [environments.action_space.sample() for _ in range(steps)]
     workers = [p.pid for p in getattr(environments, "processes", ())]
@@ -256,6 +258,7 @@ def metaworld_rate(
     return {
         "side": LABELS[mode],
         "compile_seconds": 0.0,
+        "setup_seconds": round(setup_seconds, 2),  # building the copies, async's spawns
         "seconds": seconds,
         "cores_used": round(used, 2),
     }
