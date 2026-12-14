@@ -197,9 +197,25 @@ def mjx_evaluation(agent, env, seed: int, episodes: int):
     return evaluate
 
 
-def commit(module) -> str:
-    """The git commit module was loaded from, "-dirty" if its tracked files
-    changed since; its version outside a git checkout."""
+def commit(module, name: str) -> str:
+    """The commit distribution ``name`` (module) was loaded from: the one the
+    installer recorded for an install from git (direct_url.json: Ajax in the
+    learning venv); for an editable install or a source tree, its git
+    checkout's, "-dirty" if any file there changed or was added since (git
+    describe --dirty misses added files); else its version. A venv inside
+    a clone is in that clone's git folder: only an editable install's
+    checkout is the package's."""
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    try:
+        found = distribution(name)
+        url = json.loads(found.read_text("direct_url.json") or "{}")
+    except PackageNotFoundError:
+        found, url = None, {"dir_info": {"editable": True}}
+    if "vcs_info" in url:
+        return url["vcs_info"]["commit_id"]
+    if found is not None and not url.get("dir_info", {}).get("editable"):
+        return found.version
     folder = pathlib.Path(module.__file__).resolve().parent
 
     def git(*arguments: str) -> subprocess.CompletedProcess:
@@ -208,8 +224,8 @@ def commit(module) -> str:
 
     head = git("rev-parse", "HEAD")
     if head.returncode:
-        return getattr(module, "__version__", "unknown")
-    dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
+        return "unknown"
+    dirty = git("status", "--porcelain").stdout.strip()
     return head.stdout.strip() + ("-dirty" if dirty else "")
 
 
@@ -230,8 +246,8 @@ def provenance() -> dict:
         "host": socket.gethostname(),
         "device": f"{device.platform}:{device.device_kind}",
         "cpu": names[0] if names else "",
-        "metaworld_mjx": commit(metaworld_mjx),
-        "ajax": commit(ajax),
+        "metaworld_mjx": commit(metaworld_mjx, "metaworld-mjx"),
+        "ajax": commit(ajax, "ajax-rl"),
         "versions": {
             p: version(p)
             for p in ("jax", "mujoco", "metaworld", "gymnasium", "warp-lang")
