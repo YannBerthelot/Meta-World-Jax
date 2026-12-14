@@ -15,11 +15,13 @@ this patch ports:
   (a face separates it: no contact) or -1 (neither, the origin on a face's
   plane or the iterations spent: GJK carries on with the iterations left).
   MuJoCo Warp has no such fallback.
-- Line 222: C stops on the squared norm alone (``x_norm < min_norm2``).
-  MuJoCo Warp also stops once the squared norm changes by less than the
-  squared tolerance between two iterations (``wp.abs(xnorm_old - xnorm) <
-  tol2``), which on a shallow overlap, where GJK closes in slowly, leaves a
-  distance of a few micrometres: Warp then reports separation.
+- Lines 218 and 226: C stops on the squared norm alone (``x_norm <
+  min_norm2``). MuJoCo Warp also stops once the squared norm changes by less
+  than the squared tolerance between two iterations (``wp.abs(xnorm_old -
+  xnorm) < tol2``). The patch drops that stop, as C has none; no check found
+  it to change a contact (the fallback above ends GJK first on overlaps, and
+  a capsule-on-cylinder probe gave the same contacts and depths), so it is
+  kept for fidelity, not as a cause of the missed contacts.
 - Lines 1175-1190: polytope4() gives up on the tetrahedron, for a triangle,
   only when the origin lies on a face's plane, within a squared distance of
   mjMINDIST4 (lines 36-44: 1e-30 in double precision, 1e-17 in single).
@@ -40,6 +42,9 @@ match exactly once. Warp keys compiled kernels by the source of the
 functions they call, so neither the patched nor the original kernel is
 reused for the other. Applied only on the MuJoCo release it was checked on
 (CHECKED_RELEASES); remove it once MuJoCo Warp follows C.
+
+Like warp_multiccd.py, it changes GJK for every MuJoCo Warp model in the
+process once an environment of this package is built.
 """
 
 from __future__ import annotations
@@ -177,7 +182,10 @@ _GJK = (
     # C counts GJK's and gjkIntersect's iterations together (k).
     (
         "  for _ in range(gjk_iterations):\n",
-        "  backup_gjk = cutoff == 0.0  # C: !get_dist\n"
+        # C: !get_dist, since mjc_penetration passes dist_cutoff 0. Warp passes
+        # cutoff = gap (NEW_GAP_SEMANTICS on 3.10): with Meta-World's zero gap
+        # this is C's rule.
+        "  backup_gjk = cutoff == 0.0\n"
         "  k = int(0)\n"
         "  while k < gjk_iterations:\n",
     ),
@@ -185,6 +193,9 @@ _GJK = (
         "    if xnorm < tol2 or wp.abs(xnorm_old - xnorm) < tol2:\n",
         "    if xnorm < tol2:\n",
     ),
+    # xnorm_old fed only that stop.
+    ("  xnorm_old = FLOAT_MAX\n", ""),
+    ("    xnorm_old = xnorm\n", ""),
     (
         "    # run the distance subalgorithm to compute the barycentric coordinates\n",
         """    if backup_gjk and n == 3:

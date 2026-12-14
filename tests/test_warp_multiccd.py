@@ -107,10 +107,10 @@ def test_cylinder_on_box_gets_c_mujocos_contact_points():
 
 
 def test_shallow_cylinder_on_box_touches_as_in_c_mujoco():
-    """Catches MuJoCo Warp's GJK stopping short or its EPA giving up on the
-    tetrahedron (warp_gjk.py off): unpatched, a cylinder resting 1 to 50
-    micrometres deep in a box gets no contact in a fifth of these poses, and
-    a point fewer than C's in a quarter.
+    """Catches MuJoCo Warp's GJK without C's intersection fallback, or its
+    EPA giving up on the tetrahedron (warp_gjk.py off): unpatched, a cylinder
+    resting 1 to 50 micrometres deep in a box gets no contact in a quarter of
+    these poses (37 of 150) and a point count other than C's in a third.
 
     Touching must agree in 98% of poses: the shallowest is 1 micrometre deep,
     300 times float32's resolution on centimetre geoms (3e-9 m), so rounding
