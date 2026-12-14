@@ -2,7 +2,7 @@
 
 MetaWorld clips the goal part of each fully observable step observation to
 ``goal_space`` (it is the goal block of ``sawyer_observation_space``). Values
-come from ``metaworld`` 3.0.0; ``tests/test_goal_observation.py`` checks them.
+come from ``metaworld`` 3.1.2; ``tests/test_goal_observation.py`` checks them.
 """
 
 from __future__ import annotations

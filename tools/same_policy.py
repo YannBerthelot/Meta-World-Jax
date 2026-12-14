@@ -64,6 +64,7 @@ def _environment() -> dict:
     """Where a result ran: the machine, the device and the libraries that
     decide physics. Meta-World's side always runs on the CPU (C MuJoCo)."""
     import socket
+    from importlib.metadata import version
 
     import mujoco
     import warp
@@ -75,6 +76,7 @@ def _environment() -> dict:
         "jax": jax.__version__,
         "mujoco": mujoco.__version__,
         "warp": warp.__version__,
+        "metaworld": version("metaworld"),
     }
 
 

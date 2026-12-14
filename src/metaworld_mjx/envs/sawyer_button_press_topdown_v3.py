@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 from mujoco import mjx
 
@@ -32,6 +33,10 @@ class SawyerButtonPressTopdownEnvV3(_ButtonPressEnvBase):
         high = as_f32([0.1, 0.9, 0.115])
         return low, high
 
+    def _tcp_closed(self, tcp_opened: jax.Array) -> jax.Array:
+        # Meta-World 3.1.2, sawyer_button_press_topdown_v3.py: 1 - obs[3].
+        return 1.0 - tcp_opened
+
     def compute_reward(
         self,
         data: mjx.Data,
@@ -47,6 +52,7 @@ class SawyerButtonPressTopdownEnvV3(_ButtonPressEnvBase):
             tcp,
             info["goal_pos"][2],
             tcp_opened,
+            self._tcp_closed(tcp_opened),
             info["init_tcp"],
             info["obj_to_target_init"],
         )

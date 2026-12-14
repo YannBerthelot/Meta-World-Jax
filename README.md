@@ -11,7 +11,7 @@ Its 50 manipulation tasks, with its own model files, as jittable, vmappable
 
 |  |  |
 |---|---|
-| 🎯 **The same tasks** | Meta-World 3.0.0's model files, byte for byte (a test checks it), and its task code ported to JAX. |
+| 🎯 **The same tasks** | Meta-World 3.1.2's model files, byte for byte (a test checks it), and its task code ported to JAX. |
 | 🔎 **Auditable** | Forked from MTCWorldMJX 0.4.0, whose source is the first commit, unmodified; every change since is a commit of its own. |
 | ✅ **Checked against Meta-World** | Its scripted experts succeed as often on both sides; one step from its own states gives its reward and success (below). |
 
@@ -41,7 +41,7 @@ it has no collider for a box on a cylinder.
 
 ## Same results as Meta-World
 
-Meta-World 3.0.0, on MuJoCo's C library, is the reference. Each check is a
+Meta-World 3.1.2, on MuJoCo's C library, is the reference. Each check is a
 tool in `tools/` whose raw output is in `docs/data/`; the tables come from
 `tools/report.py`. Details and how to rerun: [docs/checks.md](docs/checks.md).
 
@@ -83,7 +83,7 @@ uv run python tools/one_step.py --task pick-place-v3
 uv run python tools/same_policy.py --task pick-place-v3 --episodes 64
 ```
 
-Meta-World (pinned to 3.0.0) is the tests' oracle, never a runtime
+Meta-World (pinned to 3.1.2) is the tests' oracle, never a runtime
 dependency. Without a GPU, `JAX_PLATFORMS=cpu` runs everything on MuJoCo
 Warp's CPU backend.
 

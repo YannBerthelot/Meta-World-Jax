@@ -79,6 +79,8 @@ class SawyerXYZEnv(abc.ABC):
         self._leftclaw_body_id = mjx_env.body_id(m, "leftclaw")
         self._rightpad_body_id = mjx_env.body_id(m, "rightpad")
         self._leftpad_body_id = mjx_env.body_id(m, "leftpad")
+        self._leftpad_geom_id = mjx_env.geom_id(m, "leftpad_geom")
+        self._rightpad_geom_id = mjx_env.geom_id(m, "rightpad_geom")
         self._right_ee_site_id = mjx_env.site_id(m, "rightEndEffector")
         self._left_ee_site_id = mjx_env.site_id(m, "leftEndEffector")
         self._obj_qposadr = int(m.jnt_qposadr[-1])
@@ -186,6 +188,13 @@ class SawyerXYZEnv(abc.ABC):
         claw_pos = mjx_env.body_xpos(data, bodies)
         dist = jnp.linalg.norm(claw_pos[0] - claw_pos[1])
         return jnp.clip(dist / 0.1, 0.0, 1.0)
+
+    def _touching_object(self, data: mjx.Data, object_geom_id: int) -> jax.Array:
+        """Meta-World's ``touching_object``: both pads push on the geom (each
+        pad's contacts with it carry a positive force)."""
+        left = mjx_env.contact_force(data, self._leftpad_geom_id, object_geom_id)
+        right = mjx_env.contact_force(data, self._rightpad_geom_id, object_geom_id)
+        return (left > 0) & (right > 0)
 
     def _hand_pos(self, data: mjx.Data) -> jax.Array:
         return data.xpos[self._hand_body_id]

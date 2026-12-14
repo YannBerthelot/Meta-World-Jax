@@ -25,6 +25,9 @@ class _SawyerStickBase(SawyerXYZEnv):
     def __init__(self, config: SawyerXYZConfig | None = None):
         super().__init__(config)
         self._stick_body_id = mjx_env.body_id(self._mj_model, "stick")
+        # Meta-World's main object (SawyerXYZEnv._get_id_main_object): the
+        # stick's collision box.
+        self._stick_geom_id = mjx_env.geom_id(self._mj_model, "objGeom")
         self._object_body_id = mjx_env.body_id(self._mj_model, "object")
         self._insertion_site_id = mjx_env.site_id(self._mj_model, "insertion")
         self._stick_end_site_id = mjx_env.site_id(self._mj_model, "stick_end")
@@ -162,10 +165,20 @@ class SawyerStickPushEnvV3(_SawyerStickBase):
         # MetaWorld nests the success bonus under the grasp branch; without the
         # stick, shoving the container onto the goal must not pay out.
         reward = jnp.where(grasped & (container_to_target <= self.TARGET_RADIUS), 10.0, reward)
+        # Meta-World's success is not the reward's grasp: evaluate_state asks
+        # both pads to push on the stick (touching_main_object) instead of the
+        # tcp to be within 2 cm of it.
+        grasp_success = (
+            self._touching_object(data, self._stick_geom_id)
+            & (tcp_opened > 0)
+            & (stick[2] - 0.01 > info["stick_init_pos"][2])
+        )
         metrics = {
-            "success": (grasped & (container_to_target <= self.TARGET_RADIUS)).astype(jnp.float32),
+            "success": (
+                grasp_success & (container_to_target <= self.TARGET_RADIUS)
+            ).astype(jnp.float32),
             "near_object": (tcp_to_stick <= 0.03).astype(jnp.float32),
-            "grasp_success": grasped.astype(jnp.float32),
+            "grasp_success": grasp_success.astype(jnp.float32),
             "grasp_reward": jnp.where(grasped, 1.0, object_grasped),
             "in_place_reward": stick_in_place,
             "obj_to_target": container_to_target,
