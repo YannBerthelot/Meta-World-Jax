@@ -553,7 +553,9 @@ class ML1(Benchmark):
             n_goals=n_goals,
             config=config,
         )
-        test_seed = None if seed is None else seed + 1
+        # Meta-World draws the test goals with seed + 1, so they are not the
+        # train goals; _make_tasks draws seed None as seed 0, so test with 1.
+        test_seed = (0 if seed is None else seed) + 1
         self._test_tasks = _make_tasks(
             [env_name],
             partially_observable=_ML_OVERRIDE["partially_observable"],
