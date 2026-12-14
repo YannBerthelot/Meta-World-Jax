@@ -89,12 +89,75 @@ def step(
     ctrl: jax.Array,
     n_substeps: int = 1,
 ) -> mjx.Data:
-    """Apply controls and step physics for ``n_substeps``."""
-    def single_step(carry, _):
-        carry = carry.replace(ctrl=ctrl)
-        return mjx.step(model, carry), None
+    """Apply controls and step physics for ``n_substeps``.
 
-    return jax.lax.scan(single_step, data, None, length=n_substeps)[0]
+    Raises, when the jitted program runs, if a substep ran out of MuJoCo
+    Warp's room for contacts or constraint rows (see ``stop_if_overflowed``).
+    """
+
+    def single_step(carry, _):
+        data, used = carry
+        data = mjx.step(model, data.replace(ctrl=ctrl))
+        # Warp's counters hold only the latest substep: keep the most any
+        # substep used, and check once per step.
+        return (data, room_used(data, used)), None
+
+    data, used = jax.lax.scan(
+        single_step, (data, room_used(data)), None, length=n_substeps
+    )[0]
+    stop_if_overflowed(data, used)
+    return data
+
+
+def room_used(
+    data: mjx.Data, most: tuple[jax.Array, jax.Array] | None = None
+) -> tuple[jax.Array, jax.Array]:
+    """The contact slots and constraint rows data's last physics step used
+    (the most since ``most``, if given). Under vmap the contact count is the
+    whole batch's: MuJoCo Warp gives every world one shared buffer."""
+    impl = data._impl  # MJX's MuJoCo Warp fields: counters and capacities
+    used = (
+        jnp.maximum(jnp.max(impl.nacon), jnp.max(impl.ncollision)),
+        jnp.max(impl.nefc),
+    )
+    if most is None:
+        return used
+    return jnp.maximum(used[0], most[0]), jnp.maximum(used[1], most[1])
+
+
+def stop_if_overflowed(data: mjx.Data, used: tuple[jax.Array, jax.Array]) -> None:
+    """Raise, when the program runs, if a step needed more contact slots than
+    the buffer all worlds share (``naconmax``) or a world more constraint rows
+    than it has (``njmax``). MuJoCo Warp drops what does not fit and goes on
+    with wrong physics. Works under vmap and jit."""
+    impl = data._impl
+    contacts, rows = used
+    contact_room, row_room = jnp.min(impl.naconmax), jnp.min(impl.njmax)
+    overflowed = (contacts > contact_room) | (rows > row_room)
+
+    def report(pending: jax.Array) -> jax.Array:
+        jax.debug.callback(_raise_overflow, contacts, contact_room, rows, row_room)
+        return jnp.zeros_like(pending)
+
+    # A host callback on every step would cost far more than the check: this
+    # while_loop calls back only on a step that overflowed (as gymnasium-mjx).
+    jax.lax.while_loop(lambda pending: pending, report, overflowed)
+
+
+def _raise_overflow(contacts, contact_room, rows, row_room) -> None:
+    if np.max(contacts) > np.min(contact_room):
+        raise ValueError(
+            f"MuJoCo Warp dropped contacts: a step needed {np.max(contacts)}"
+            f" contact slots and the buffer all stepped environments share"
+            f" holds {np.min(contact_room)}. Pass a larger naconmax in"
+            " SawyerXYZConfig, or step fewer environments at once."
+        )
+    if np.max(rows) > np.min(row_room):
+        raise ValueError(
+            f"MuJoCo Warp dropped constraints: an environment needed"
+            f" {np.max(rows)} constraint rows and has room for"
+            f" {np.min(row_room)}. Pass a larger njmax in SawyerXYZConfig."
+        )
 
 
 def _quat_mul(a: jax.Array, b: jax.Array) -> jax.Array:
@@ -116,9 +179,18 @@ def _quat_to_mat(q: jax.Array) -> jax.Array:
     w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
     return jnp.stack(
         [
-            jnp.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], axis=-1),
-            jnp.stack([2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], axis=-1),
-            jnp.stack([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], axis=-1),
+            jnp.stack(
+                [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                axis=-1,
+            ),
+            jnp.stack(
+                [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                axis=-1,
+            ),
+            jnp.stack(
+                [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+                axis=-1,
+            ),
         ],
         axis=-2,
     )
@@ -215,14 +287,31 @@ def geom_xpos(data: mjx.Data, geom_ids: jax.Array) -> jax.Array:
 def geom_xquat(data: mjx.Data, geom_ids: jax.Array) -> jax.Array:
     """Quaternion from geom orientation matrix (w, x, y, z)."""
     xmat = data.geom_xmat[geom_ids].reshape(-1, 3, 3)
-    w = jnp.sqrt(jnp.maximum(1.0 + xmat[..., 0, 0] + xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)) / 2.0
-    x = jnp.sign(xmat[..., 2, 1] - xmat[..., 1, 2]) * jnp.sqrt(
-        jnp.maximum(1.0 + xmat[..., 0, 0] - xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
-    ) / 2.0
-    y = jnp.sign(xmat[..., 0, 2] - xmat[..., 2, 0]) * jnp.sqrt(
-        jnp.maximum(1.0 - xmat[..., 0, 0] + xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
-    ) / 2.0
-    z = jnp.sign(xmat[..., 1, 0] - xmat[..., 0, 1]) * jnp.sqrt(
-        jnp.maximum(1.0 - xmat[..., 0, 0] - xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)
-    ) / 2.0
+    w = (
+        jnp.sqrt(
+            jnp.maximum(1.0 + xmat[..., 0, 0] + xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)
+        )
+        / 2.0
+    )
+    x = (
+        jnp.sign(xmat[..., 2, 1] - xmat[..., 1, 2])
+        * jnp.sqrt(
+            jnp.maximum(1.0 + xmat[..., 0, 0] - xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
+        )
+        / 2.0
+    )
+    y = (
+        jnp.sign(xmat[..., 0, 2] - xmat[..., 2, 0])
+        * jnp.sqrt(
+            jnp.maximum(1.0 - xmat[..., 0, 0] + xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
+        )
+        / 2.0
+    )
+    z = (
+        jnp.sign(xmat[..., 1, 0] - xmat[..., 0, 1])
+        * jnp.sqrt(
+            jnp.maximum(1.0 - xmat[..., 0, 0] - xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)
+        )
+        / 2.0
+    )
     return jnp.stack([w, x, y, z], axis=-1)
