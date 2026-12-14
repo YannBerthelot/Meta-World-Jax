@@ -67,6 +67,62 @@ MT25_ENV_NAMES = MT10_ENV_NAMES + (
     "dial-turn-v3",
 )
 
+# Meta-World's ALL_V3_ENVIRONMENTS (env_dict.py:217), MT50's order and so its
+# environments' and one-hot ids'; its ENV_CLS_MAP, and this port's, list the
+# same tasks in another order.
+MT50_ENV_NAMES = (
+    "assembly-v3",
+    "basketball-v3",
+    "bin-picking-v3",
+    "box-close-v3",
+    "button-press-topdown-v3",
+    "button-press-topdown-wall-v3",
+    "button-press-v3",
+    "button-press-wall-v3",
+    "coffee-button-v3",
+    "coffee-pull-v3",
+    "coffee-push-v3",
+    "dial-turn-v3",
+    "disassemble-v3",
+    "door-close-v3",
+    "door-lock-v3",
+    "door-open-v3",
+    "door-unlock-v3",
+    "hand-insert-v3",
+    "drawer-close-v3",
+    "drawer-open-v3",
+    "faucet-open-v3",
+    "faucet-close-v3",
+    "hammer-v3",
+    "handle-press-side-v3",
+    "handle-press-v3",
+    "handle-pull-side-v3",
+    "handle-pull-v3",
+    "lever-pull-v3",
+    "pick-place-wall-v3",
+    "pick-out-of-hole-v3",
+    "pick-place-v3",
+    "plate-slide-v3",
+    "plate-slide-side-v3",
+    "plate-slide-back-v3",
+    "plate-slide-back-side-v3",
+    "peg-insert-side-v3",
+    "peg-unplug-side-v3",
+    "soccer-v3",
+    "stick-push-v3",
+    "stick-pull-v3",
+    "push-v3",
+    "push-wall-v3",
+    "push-back-v3",
+    "reach-v3",
+    "reach-wall-v3",
+    "shelf-place-v3",
+    "sweep-into-v3",
+    "sweep-v3",
+    "window-open-v3",
+    "window-close-v3",
+)
+
 ML10_TRAIN_ENV_NAMES = (
     "reach-v3",
     "push-v3",
@@ -436,7 +492,7 @@ def rollout(
 class MT1(Benchmark):
     """Single-environment multi-task benchmark with observable goals."""
 
-    ENV_NAMES = tuple(ENV_CLS_MAP.keys())
+    ENV_NAMES = MT50_ENV_NAMES
 
     def __init__(
         self,
@@ -515,11 +571,10 @@ class MT50(Benchmark):
         n_goals: int = _N_GOALS,
         config: SawyerXYZConfig | None = None,
     ):
-        env_names = tuple(ENV_CLS_MAP.keys())
-        self._train_classes = _env_dict(env_names)
+        self._train_classes = _env_dict(MT50_ENV_NAMES)
         self._test_classes = OrderedDict()
         self._train_tasks = _make_tasks(
-            env_names,
+            MT50_ENV_NAMES,
             partially_observable=_MT_OVERRIDE["partially_observable"],
             seed=seed,
             n_goals=n_goals,
@@ -531,7 +586,7 @@ class MT50(Benchmark):
 class ML1(Benchmark):
     """Single-environment meta-learning benchmark with hidden goals."""
 
-    ENV_NAMES = tuple(ENV_CLS_MAP.keys())
+    ENV_NAMES = MT50_ENV_NAMES
 
     def __init__(
         self,

@@ -11,6 +11,8 @@ The oracle is Meta-World 3.0.0:
   distribution, not its vectors. Every vector must lie in the reset space and
   be one Meta-World's own loop accepts, and the port's draws and Meta-World's
   must come from one distribution.
+- The benchmarks hold the tasks of ``metaworld.env_dict``'s lists, in their
+  order (MT50 is ``ALL_V3_ENVIRONMENTS``).
 - MT benchmarks are goal-visible (``_MT_OVERRIDE``: the last three of the 39
   observation entries are the goal) and ML benchmarks goal-hidden
   (``_ML_OVERRIDE``: zeros there).
@@ -252,6 +254,38 @@ def test_ml10_tests_on_its_five_held_out_tasks_with_goals_hidden():
     assert all(t.partially_observable for t in ml10.train_tasks + ml10.test_tasks)
     mt1 = mb.MT1("reach-v3", seed=0)
     assert not any(t.partially_observable for t in mt1.train_tasks)
+
+
+def metaworld_lists() -> dict[str, tuple[list[str], list[str]]]:
+    """Each benchmark's train and test task names, from ``metaworld.env_dict``
+    (MT1 and ML1 aside)."""
+    import metaworld.env_dict as mw
+
+    return {
+        "MT10": (list(mw.MT10_V3), []),
+        "MT25": (list(mw.MT25_V3), []),
+        "MT50": (list(mw.MT50_V3), []),
+        "ML10": (list(mw.ML10_V3["train"]), list(mw.ML10_V3["test"])),
+        "ML25": (list(mw.ML25_V3["train"]), list(mw.ML25_V3["test"])),
+        "ML45": (list(mw.ML45_V3["train"]), list(mw.ML45_V3["test"])),
+    }
+
+
+def test_benchmark_task_lists_are_metaworlds():
+    """Catches a task list copied wrong from Meta-World: a task missing,
+    misspelt, on the wrong side of an ML split, or out of order (the MT
+    environments are built in that order, and MT's one-hot ids follow it)."""
+    ours = {
+        "MT10": (mb.MT10_ENV_NAMES, ()),
+        "MT25": (mb.MT25_ENV_NAMES, ()),
+        "MT50": (mb.MT50_ENV_NAMES, ()),
+        "ML10": (mb.ML10_TRAIN_ENV_NAMES, mb.ML10_TEST_ENV_NAMES),
+        "ML25": (mb.ML25_TRAIN_ENV_NAMES, mb.ML25_TEST_ENV_NAMES),
+        "ML45": (mb.ML45_TRAIN_ENV_NAMES, mb.ML45_TEST_ENV_NAMES),
+    }
+    for name, (train, test) in metaworld_lists().items():
+        assert list(ours[name][0]) == train, name
+        assert list(ours[name][1]) == test, name
 
 
 def test_ml_test_and_train_makers_are_configured_as_metaworlds():
