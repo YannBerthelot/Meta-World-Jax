@@ -18,6 +18,10 @@ Results change against MTCWorldMJX on these tasks:
 - stick-push-v3, stick-pull-v3: the observed stick orientation is the stick's
   (was a static geom's).
 
+A step that runs out of MuJoCo Warp's room for contacts (`naconmax`, one
+buffer for all the environments stepped at once) or constraint rows
+(`njmax`) now raises; MTCWorldMJX went on without the dropped contacts.
+
 Also: model files restored to Meta-World 3.0.0's byte for byte (a camera had
 been added); Continual World removed; MuJoCo pinned to 3.10; checks against
 Meta-World in `tests/` and `tools/` (docs/checks.md); known differences in

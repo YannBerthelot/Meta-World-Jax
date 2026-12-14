@@ -31,14 +31,27 @@ the CPU, slowly, which the checks use where no GPU is at hand.
   gives one. With one contact a pad settles deeper: holding the puck in
   push-v3, the gripper's opening (observation index 3) reads 0.45 on
   metaworld-mjx against 0.52 on Meta-World, about 5.5 mm narrower, steadily
-  while the object is held. Meta-World's own simulation, run with this
-  package's other changes (margins zeroed, native CCD off, 6 solver
-  iterations), still reads 0.50: the remaining gap is Warp's contact. Success
-  and steps to success match on the tasks checked; returns are lower where
-  rewards read the gripper's opening (push-v3 11%, pick-place-v3 4%; checks).
-  **Open.** The fix is a Warp collider that gives C's contacts for this pair,
-  as gymnasium-mjx does for a capsule on a cylinder; until then, compare
-  returns with Meta-World's on grasping tasks with care.
+  while the object is held. Success and steps to success match on the tasks
+  checked; returns are lower where rewards read the gripper's opening (push-v3
+  11%, pick-place-v3 4%; checks). **Open.** In Meta-World's own simulation
+  (`tools/held_grip.py`, push-v3, 8 episodes, `docs/data/held-grip.jsonl`) the
+  held puck reads 0.524 as shipped and 0.505 with this package's other changes
+  to the model (margins zeroed, native CCD off, 6 solver iterations), with 7.4
+  pad-puck contacts; turning off C MuJoCo's multi-point search as well
+  (`mjDSBL_MULTICCD`) leaves 1.9 contacts, one per pad as on Warp, and reads
+  0.458, against Warp's 0.449. Of the gap of 0.075, the model changes account
+  for 0.019, the missing search for 0.047, and 0.009 is left. The cause, read
+  in MuJoCo 3.10.0's sources: for a box on a cylinder, C MuJoCo's `mjc_Convex`
+  (`engine_collision_convex.c`) finds one contact, then rotates both geoms by
+  ±1e-3 rad about the contact's two tangent axes, searches again four times,
+  and keeps each new point farther than 1e-3 of the smaller bounding radius
+  from the others, at the first point's depth (the "multiCCD" that
+  `mjDSBL_MULTICCD` turns off). MuJoCo Warp has no such search: its
+  multi-point contacts come from EPA polygon clipping, which it allows only
+  between boxes and meshes (`mujoco_warp/_src/collision_gjk.py`, end of
+  `epa_phase`). The fix is to give Warp's convex collider C's perturbation
+  search for this pair, as gymnasium-mjx patches Warp's capsule on a plane;
+  until then, compare returns with Meta-World's on grasping tasks with care.
 - **Contact margins of the gripper zeroed.** Meta-World's gripper pads and
   claws have a 1 mm margin (contact starts 1 mm before touching). MuJoCo Warp
   refuses a margin on a pair that takes multi-point contacts, which Meta-World's
@@ -50,6 +63,14 @@ the CPU, slowly, which the checks use where no GPU is at hand.
   depths, as C MuJoCo); the convex collider gave a whole patch one depth and
   let the fingers close through grasped boxes. In C MuJoCo this flag changes
   nothing measurable on these tasks.
+- **Room for contacts and constraints.** MuJoCo Warp gives all the
+  environments stepped at once (vmapped) one buffer of `naconmax` contact
+  slots, and each environment `njmax` constraint rows; what does not fit is
+  dropped and the physics goes on without it, with only a printed warning.
+  C MuJoCo grows its buffers as needed. A step that runs out now raises
+  (`mjx_env.step`, since d7b8877): size `naconmax` in `SawyerXYZConfig` for
+  the number of environments stepped together (checks.md gives what each
+  task's expert uses).
 - **Static geometry moved at reset.** MuJoCo Warp places geoms of bodies
   welded to the world once, when its data is made, and never again; tasks
   that move such a body at reset (a peg, a shelf, a goal wall) would collide
