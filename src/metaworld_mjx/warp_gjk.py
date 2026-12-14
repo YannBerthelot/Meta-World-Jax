@@ -43,6 +43,16 @@ functions they call, so neither the patched nor the original kernel is
 reused for the other. Applied only on the MuJoCo release it was checked on
 (CHECKED_RELEASES); remove it once MuJoCo Warp follows C.
 
+It also backports a MuJoCo Warp fix from MuJoCo 3.13. On a deep overlap
+with a sphere or a capsule, gjk_phase (3.10-3.12) restores both geoms'
+size and margin from values it set only for spheres and capsules, so the
+other geom loses its first size: a cylinder its radius, an ellipsoid its x
+axis. GJK then runs against a line or a flattened shape and reports no
+contact (a capsule whose axis is 1-5 mm inside a cylinder: no contact in
+68 of 150 poses where C finds one). 3.13's gjk_phase restores each geom's
+original size and margin (orig_size1, orig_margin1, ...), as C, which only
+swaps the support functions back (engine_collision_gjk.c, mjc_ccd), does.
+
 Like warp_multiccd.py, it changes GJK for every MuJoCo Warp model in the
 process once an environment of this package is built.
 """
@@ -230,6 +240,29 @@ _POLYTOPE4 = tuple(
 _applied = False
 
 
+# MuJoCo 3.13's gjk_phase: save each geom's size and margin, restore them.
+_GJK_PHASE = (
+    (
+        "  empty = GJKResult()\n",
+        "  empty = GJKResult()\n"
+        "  orig_size1 = geom1.size\n"
+        "  orig_margin1 = geom1.margin\n"
+        "  orig_size2 = geom2.size\n"
+        "  orig_margin2 = geom2.margin\n",
+    ),
+    (
+        "    geom1.margin = full_margin1 - size1\n"
+        "    geom1.size = wp.vec3(size1, geom1.size[1], geom1.size[2])\n"
+        "    geom2.margin = full_margin2 - size2\n"
+        "    geom2.size = wp.vec3(size2, geom2.size[1], geom2.size[2])\n",
+        "    geom1.margin = orig_margin1\n"
+        "    geom1.size = orig_size1\n"
+        "    geom2.margin = orig_margin2\n"
+        "    geom2.size = orig_size2\n",
+    ),
+)
+
+
 def _convex_kernel_built() -> bool:
     """Whether Warp built a kernel that calls gjk or EPA in this process: all
     of them come from collision_convex's kernel builders."""
@@ -290,5 +323,22 @@ def patch_warp_gjk_intersect() -> bool:
     polytope4 = _rebuilt("_polytope4", _POLYTOPE4, {"MINDIST4": MINDIST4})
     collision_gjk.gjk = gjk
     collision_gjk._polytope4 = polytope4
+    # Built after gjk is rebound: its namespace copy then calls the new gjk.
+    gjk_phase = _rebuilt("gjk_phase", _GJK_PHASE, {})
+    _rebind_gjk_phase(gjk_phase)
     _applied = True
     return True
+
+
+def _rebind_gjk_phase(gjk_phase: wp.Function) -> None:
+    """Every module that calls gjk_phase by name resolves it when Warp builds
+    a kernel: collision_gjk (ccd), collision_convex (the CCD kernel builders),
+    warp_multiccd (its search) and the CCD kernel builder warp_multiccd may
+    have rebuilt in a namespace of its own."""
+    from metaworld_mjx import warp_multiccd
+
+    collision_gjk.gjk_phase = gjk_phase
+    collision_convex.gjk_phase = gjk_phase
+    warp_multiccd.gjk_phase = gjk_phase
+    builder = collision_convex.ccd_kernel_builder
+    getattr(builder, "__wrapped__", builder).__globals__["gjk_phase"] = gjk_phase
