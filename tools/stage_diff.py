@@ -350,13 +350,24 @@ def compare(stage: Stage, model, ref, other):
     if stage.contacts or stage.rows:
         contacts, pair_counts = match_contacts(ref, other)
     if stage.contacts:
-        counts.update({("contact", _pair_name(model, p)): c for p, c in pair_counts.items()})
+        counts.update({("contact", _pair_name(model, p)): (*c, _depths(ref, other, p))
+                       for p, c in pair_counts.items()})
         out.update(_contact_gaps(model, ref, other, contacts))
     if stage.rows:
         rows, row_counts = match_rows(ref, other, contacts)
         counts.update({("row", _group_name(model, ref, k)): c for k, c in row_counts.items()})
         out.update(_row_gaps(stage, model, ref, other, rows))
     return out, counts
+
+
+def _depths(ref, other, pair) -> dict:
+    """The pair's contact depths on each side (dist: negative is penetration),
+    to tell a margin (C's dist > 0) from a shallow or missed contact."""
+    out = {}
+    for side, d in (("dist", ref), ("other_dist", other)):
+        dist = [float(d.contact.dist[i]) for i in _pairs(d).get(pair, [])]
+        out[side] = [min(dist), max(dist)] if dist else []
+    return out
 
 
 def _object(model, d, kind, k):
@@ -460,10 +471,10 @@ def judge(stage, model, ref, other, moved):
     gaps, counts = compare(stage, model, ref, other)
     floors, floor_counts = compare(stage, model, ref, moved)
     worst, worst_ratio = None, 0.0
-    for (what, name), (n_ref, n_other) in counts.items():
+    for (what, name), (n_ref, n_other, *depths) in counts.items():
         if floor_counts.get((what, name), (n_ref, n_ref))[1] == n_ref:  # C keeps its count
             return {"stage": stage.name, "quantity": f"{what}.count", "object": name,
-                    "count": [n_ref, n_other]}
+                    "count": [n_ref, n_other], **(depths[0] if depths else {})}
     for q, g in gaps.items():
         floor = np.where(np.isnan(floors[q].gap), np.inf, floors[q].gap)
         tol = (FLOOR_FACTOR**g.power * floor + RELATIVE**g.power * g.scale
@@ -603,13 +614,15 @@ def metaworld_states(task, episodes, steps, every, seed):
 
 
 def summarise(results):
-    """Per comparison: states by first departing stage, and per stage the
-    states it departs in and its largest departure."""
+    """Per comparison: states by first departing stage, the first departures
+    by quantity and object, and per stage the states it departs in (also by
+    quantity) and its largest departure."""
     out = {}
     for name in results[0][1]:
         first = collections.Counter()
-        stages = {s.name: {"departs": 0, "worst": None} for s in STAGES}
-        objects = collections.Counter()
+        stages = {s.name: {"departs": 0, "quantities": collections.Counter(), "worst": None}
+                  for s in STAGES}
+        objects, missing = collections.Counter(), collections.Counter()
         for where, per_stage in results:
             departures = [d for d in per_stage[name] if d]
             first[departures[0]["stage"] if departures else "none"] += 1
@@ -619,11 +632,24 @@ def summarise(results):
             for d in departures:
                 entry = stages[d["stage"]]
                 entry["departs"] += 1
+                entry["quantities"][d["quantity"]] += 1
+                if d["quantity"] == "contact.count":
+                    missing[_count_class(d)] += 1
                 if _rank(d) > _rank(entry["worst"]):
                     entry["worst"] = {**d, **where}
         out[name] = {"first": dict(first), "first_objects": dict(objects.most_common(8)),
-                     "stages": stages}
+                     "contact_counts": dict(missing.most_common(12)), "stages": stages}
     return out
+
+
+def _count_class(d) -> str:
+    """A contact count departure by pair, by which side has more, and by the
+    XX    within 10 um) or deeper."""
+    c_more = d["count"][0] > d["count"][1]
+    dist = d["dist"] if c_more else d["other_dist"]
+    depth = ("margin" if max(dist) > 0 else "shallow" if min(dist) > -1e-4 else "deep") \
+        if dist else "none"
+    return f"{d['object']}: {'C' if c_more else 'Warp'} more, {depth}"
 
 
 def _rank(d) -> float:
