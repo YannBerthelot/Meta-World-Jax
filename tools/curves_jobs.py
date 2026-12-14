@@ -8,7 +8,12 @@ runs on the CPU (gpu = "none", JAX_PLATFORMS=cpu, single-threaded XLA); the
 metaworld-mjx side on any GPU. Both resume (checkpoint = true: run again,
 tools/curves.py goes on from its last chunk).
 
-Each job's RAM, VRAM and hours come from a
+Seeds come in two stages. Stage 1 (--seeds K): seeds 0 to K-1 of each task,
+which measure the spread of the final return at the horizon. Stage 2
+(--size-from, stage 1's records): per task, the seeds plot_curves.
+seeds_needed asks for at the spreads measured, n = (1.68 sqrt(cv_a^2 +
+cv_b^2) / 0.05)^2, at most --max-seeds, less those already run; it prints
+the margin each task's n reaches. Each job's RAM, VRAM and hours come from a
 pilot's chunk records (OUT.chunks.jsonl), never guessed: the largest peak
 memory times --margin, and the hours of --steps at the slowest steady pilot
 rate times --hours-margin. The expected job-hours (pilot rate, no margin) go
@@ -16,17 +21,20 @@ in each file's header. labd never reuses a job id, even a cancelled one: a
 new submission takes a new --tag.
 
     python tools/curves_jobs.py --pilot pilot/*.chunks.jsonl --repo CLONE \\
-        --runs RUNS --out jobs/ --tag a --seeds 10
+        --runs RUNS --out jobs/ --tag a --seeds 5          # stage 1
+    python tools/curves_jobs.py ... --tag b --size-from RUNS/*.jsonl  # stage 2
 """
 
 import argparse
 import json
 import math
+import statistics
 import subprocess
 import sys
 from pathlib import Path
 
 from curves import SIDES
+from plot_curves import Z_SEEDS, finals, read_runs, seeds_needed
 
 MT10 = (
     "reach-v3",
@@ -90,6 +98,30 @@ def pinned(repo: str) -> str:
     return git("rev-parse", "HEAD").strip()
 
 
+def stage_two(paths: list[Path], tasks, most: int) -> dict[str, list[int]]:
+    """Per task, the seeds stage 2 adds after the paired seeds of stage 1's
+    records, and a line on the margin they reach."""
+    runs, plan = read_runs(paths), {}
+    for task in tasks:
+        if task not in runs:
+            print(f"{task}: fewer than 2 finished seeds a side, not sized")
+            continue
+        ran = [sorted(row["seed"] for row in runs[task][side]) for side in SIDES]
+        if ran[0] != ran[1]:
+            sys.exit(f"{task}: the sides ran seeds {ran[0]} and {ran[1]}")
+        reference, ours = (finals(runs[task][side], "returns") for side in SIDES)
+        n = min(most, max(len(ran[0]), seeds_needed(reference, ours)))
+        plan[task] = list(range(ran[0][-1] + 1, ran[0][-1] + 1 + n - len(ran[0])))
+        base = statistics.mean(reference)
+        spread = math.hypot(*(statistics.stdev(x) / base for x in (reference, ours)))
+        print(
+            f"{task}: cv {spread:.3f} (both over Meta-World's {base:,.0f}),"
+            f" {seeds_needed(reference, ours)} seeds for 5%, {n} planned:"
+            f" margin +-{100 * Z_SEEDS * spread / math.sqrt(n):.1f}%"
+        )
+    return plan
+
+
 def toml(value) -> str:
     if isinstance(value, dict):
         return "{ " + ", ".join(f"{k} = {toml(v)}" for k, v in value.items()) + " }"
@@ -136,7 +168,9 @@ def main() -> None:
     parser.add_argument("--runs", required=True, help="where records and logs go")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--tasks", nargs="+", default=MT10)
-    parser.add_argument("--seeds", type=int, default=10, help="per side and task")
+    parser.add_argument("--seeds", type=int, default=5, help="stage 1, per task")
+    parser.add_argument("--size-from", type=Path, nargs="+", help="stage 1 rows")
+    parser.add_argument("--max-seeds", type=int, default=30, help="stage 2 cap")
     parser.add_argument("--steps", type=int, default=1_000_000)
     parser.add_argument("--tag", required=True, help="new for every submission")
     parser.add_argument("--level", help="P1, P2 or P3 (default: the project's)")
@@ -147,7 +181,10 @@ def main() -> None:
     if Path(args.runs).resolve().is_relative_to(args.repo):
         sys.exit("--runs inside the clone would leave it changed")
     head, sizes = pinned(args.repo), pilot_sizes(args.pilot)
-    plan = {task: list(range(args.seeds)) for task in args.tasks}
+    if args.size_from:
+        plan = stage_two(args.size_from, args.tasks, args.max_seeds)
+    else:
+        plan = {task: list(range(args.seeds)) for task in args.tasks}
     args.out.mkdir(parents=True, exist_ok=True)
     Path(args.runs).mkdir(parents=True, exist_ok=True)
     for side in SIDES:

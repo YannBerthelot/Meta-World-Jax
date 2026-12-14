@@ -1,5 +1,5 @@
-"""tools/curves_jobs.py sizes each job from the pilot's chunk records and pins
-it to a clean clone.
+"""tools/curves_jobs.py sizes each job from the pilot's chunk records, pins
+it to a clean clone and sizes stage 2's seeds from stage 1's finals.
 
 Contract (its docstring): RAM and VRAM are the largest peak a pilot chunk
 measured times --margin (VRAM with 1 GB more, for the CUDA context and
@@ -7,8 +7,9 @@ Warp), in half GB rounded up; hours are --steps at the slowest pilot rate,
 a chunk after the first, times --hours-margin, rounded up; one job per side,
 task and seed, ids carrying --tag; each job runs in the clone and refuses
 unless it is at the commit read when the files were made, unchanged; a
-clone with changes or added files is refused. Expected values worked by
-hand below.
+clone with changes or added files is refused; stage 2 adds, per task, the
+seeds plot_curves.seeds_needed asks for, at most --max-seeds, after those
+run. Expected values worked by hand below.
 """
 
 import json
@@ -98,3 +99,29 @@ def test_a_clone_with_an_added_file_is_refused(setup, monkeypatch):
     monkeypatch.setattr(sys, "argv", [*argv, "--tag", "t"])
     with pytest.raises(SystemExit, match="added files"):
         main()
+
+
+def finals_rows(task, side, finals):
+    return [{"task": task, "side": side, "seed": seed, "returns": [x] * 10}
+            for seed, x in enumerate(finals)]  # fmt: skip
+
+
+def test_stage_two_adds_the_seeds_the_spread_asks_for_up_to_the_cap(setup, monkeypatch):
+    tmp_path, _, _, argv = setup
+    rows = (
+        # 61 seeds for 5% (tests/test_plot_curves.py), capped at 30: 26 more.
+        finals_rows("reach-v3", "metaworld", [80, 100, 100, 120])
+        + finals_rows("reach-v3", "metaworld-mjx", [90, 110, 110, 130])
+        # 2 seeds suffice: the 4 run stay, none added.
+        + finals_rows("push-v3", "metaworld", [98, 100, 100, 102])
+        + finals_rows("push-v3", "metaworld-mjx", [98, 100, 100, 102])
+    )
+    stage_one = tmp_path / "stage1.jsonl"
+    stage_one.write_text("\n".join(json.dumps(r) for r in rows))
+    monkeypatch.setattr(sys, "argv", [*argv, "--tag", "u", "--tasks", "reach-v3",
+                                      "push-v3", "--size-from", str(stage_one),
+                                      "--max-seeds", "30"])  # fmt: skip
+    main()
+    for side in jobs(tmp_path):
+        assert sorted(int(j["id"][-2:]) for j in side) == list(range(4, 30))
+        assert all("reach-v3" in j["id"] for j in side)
