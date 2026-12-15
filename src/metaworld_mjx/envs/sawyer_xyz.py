@@ -329,9 +329,13 @@ class SawyerXYZEnv(abc.ABC):
         # start and time, the mocap at the model's pose: ``data`` as made).
         # Of the first call only the model edits remain: in C MuJoCo,
         # Meta-World's resets are bitwise the same with its hand settle
-        # skipped (50 tasks, 64 reset vectors each), so it is skipped here.
-        # The edits must therefore depend on the reset state alone.
-        model, _ = self.apply_reset_state(self._mjx_model, data, reset_state)
+        # replaced by an mj_forward (50 tasks, 64 reset vectors each), so the
+        # first call runs that way here and only its model is kept.
+        first = mjx.forward(self._mjx_model, data)
+        _, first, first_state = self.prepare_reset_state(
+            self._mjx_model, first, reset_state
+        )
+        model, _ = self.apply_reset_state(self._mjx_model, first, first_state)
         data = self._static_geoms.refresh(model, data)
         data, init_tcp = self._settle_hand(model, data)
         init_left_pad = data.xpos[self._leftpad_body_id]
