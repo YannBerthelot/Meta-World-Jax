@@ -8,10 +8,11 @@ bug this catches: settling once, with the door at the model's default, so
 the episode starts with the hand where Meta-World's never is. The oracle is
 Meta-World's reset; the draws tested are those where one reset_model gives
 another hand than Meta-World's two (by over 5 mm: 20 of 64). Pressed against
-the lock, the port's hand stays up to 7.8 mm from C MuJoCo's (median 0.9 mm;
-float32 Warp, zeroed 1 mm margins; 0.13 mm away from the lock), so the test
-bounds the median at 2.5 mm and the largest at 1 cm. Settled once: median
-4.1 mm, largest 2.6 cm.
+the lock, the port's hand stays up to 2.8 mm from C MuJoCo's (median 0.14 mm
+in init_tcp, 0.34 mm in the observed hand; float32 Warp; 7.8 mm when this
+test was written, with the 1 mm margins zeroed), so the test bounds the
+median at 2.5 mm and the largest at 1 cm. Settled once: median 4.1 mm,
+largest 2.6 cm.
 """
 
 import jax

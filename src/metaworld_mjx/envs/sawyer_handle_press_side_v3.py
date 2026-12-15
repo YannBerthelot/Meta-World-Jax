@@ -28,6 +28,15 @@ class SawyerHandlePressSideEnvV3(SawyerXYZEnv):
         self._art_qposadr = 9
         self._art_qveladr = 9
 
+    def _uses_metaworld_double_reset(self) -> bool:
+        # As in handle-press-v3: Meta-World's second reset_model settles the
+        # hand with the box where the first put it, and a box drawn near the
+        # hand stops the gripper on the handle (C MuJoCo, 64 draws: init_tcp
+        # 1.5e-3 off in 2, moved over 1e-3 in 12). Settled once, the port's
+        # first observation was 1.5e-3 off there; settled as Meta-World does,
+        # 2.2e-4.
+        return True
+
     @property
     def xml_path(self):
         return sawyer_xml_path("handle_press_sideways")
