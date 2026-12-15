@@ -31,10 +31,13 @@ The run trains in chunks of --chunk steps (Ajax's split-run contract: a run
 checkpointed, restored and resumed is the run never interrupted). After each
 chunk the state goes to OUT.ckpt/ and the chunk's record to OUT.chunks.jsonl.
 The same command run again after an interruption goes on from the last chunk
-saved. Once --steps are reached it appends the run's record to OUT and
-removes the checkpoints; a run OUT already holds is not run again. Runs at
-the same time need OUTs of their own. --max-chunks N stops after N chunks
-with exit code 3, "run the same command again" (labd's resume_exit).
+saved; a last line cut short (a kill during its write) is dropped, and its
+chunk runs again. Once --steps are reached it appends the run's record to
+OUT and removes the checkpoints; a run OUT already holds is not run again.
+Runs at the same time need OUTs of their own. --max-chunks N stops after N
+chunks with exit code 3, "run the same command again" (labd's resume_exit).
+Each chunk's record also holds its CPU time, the cores it used on average
+(cores_used), its threads and the CPUs it was allowed.
 
     python tools/curves.py --side metaworld --task reach-v3 --seed 0 \\
         --steps 1000000 --out curves/metaworld-reach-v3-0.jsonl
@@ -42,6 +45,7 @@ with exit code 3, "run the same command again" (labd's resume_exit).
 
 import argparse
 import json
+import os
 import pathlib
 import pickle
 import resource
@@ -265,6 +269,40 @@ def peak_memory() -> dict:
     return {"rss_gb": round(rss, 3), "device_peak_gb": round(device, 3)}
 
 
+def cpu_seconds() -> float:
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    return usage.ru_utime + usage.ru_stime
+
+
+def cpu_use(cpu_s: float, wall_s: float) -> dict:
+    """A chunk's CPU time, the cores it kept busy on average, and the
+    process's threads and allowed CPUs at its end (Linux; labd allows a
+    job its cpus through systemd's AllowedCPUs)."""
+    status = pathlib.Path("/proc/self/status")
+    lines = status.read_text().splitlines() if status.exists() else []
+    threads = [int(line.split()[1]) for line in lines if line.startswith("Threads:")]
+    allowed = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 0
+    return {
+        "cpu_s": round(cpu_s, 1),
+        "cores_used": round(cpu_s / wall_s, 2),
+        "threads": threads[0] if threads else 0,
+        "allowed_cpus": allowed,
+    }
+
+
+def read_records(path: pathlib.Path, repair: bool = False) -> list[dict]:
+    """The rows of a JSON-lines file, less a last line cut short (a kill
+    during its write leaves it without its newline); repair removes it from
+    the file."""
+    if not path.exists():
+        return []
+    complete, _, cut = path.read_text().rpartition("\n")
+    if cut and repair:
+        path.write_text(complete + "\n" if complete else "")
+        print(f"{path}: dropped a last line cut short", flush=True)
+    return [json.loads(line) for line in complete.splitlines() if line.strip()]
+
+
 def train(args: argparse.Namespace) -> int:
     import ajax
     from ajax.agents.base import shared_counters
@@ -274,7 +312,7 @@ def train(args: argparse.Namespace) -> int:
         sys.exit("--steps and --chunk must be whole --eval-every intervals")
     run = (args.side, args.task, args.seed)
     out = pathlib.Path(args.out)
-    finished = [json.loads(line) for line in out.open()] if out.exists() else []
+    finished = read_records(out, repair=True)
     if any((r["side"], r["task"], r["seed"]) == run for r in finished):
         print(f"{out} already holds this run", flush=True)
         return 0
@@ -305,7 +343,7 @@ def train(args: argparse.Namespace) -> int:
     def checkpoint(step: int) -> pathlib.Path:
         return folder / f"step-{step}.pkl"
 
-    records = [json.loads(line) for line in log.open()] if log.exists() else []
+    records = read_records(log, repair=True)
     start = records[-1]["end"] if records else 0
     if start and not checkpoint(start).exists():
         print(f"no checkpoint at {start}: starting again from 0", flush=True)
@@ -316,7 +354,8 @@ def train(args: argparse.Namespace) -> int:
     while start < args.steps:
         if args.max_chunks and done == args.max_chunks:
             return 3
-        end, began = min(start + args.chunk, args.steps), time.time()
+        end = min(start + args.chunk, args.steps)
+        began, cpu = time.time(), cpu_seconds()
         state = (
             load_checkpoint(agent, str(checkpoint(start)), **options) if start else None
         )
@@ -344,7 +383,9 @@ def train(args: argparse.Namespace) -> int:
         temporary = pathlib.Path(str(checkpoint(end)) + ".tmp")
         save_checkpoint(state, str(temporary))
         temporary.replace(checkpoint(end))
-        record.update(wall_s=time.time() - began, **peak_memory(), **provenance())
+        wall = time.time() - began
+        record.update(wall_s=wall, **cpu_use(cpu_seconds() - cpu, wall))
+        record.update(**peak_memory(), **provenance())
         with log.open("a") as file:
             file.write(json.dumps(record) + "\n")
         records.append(record)
@@ -373,6 +414,7 @@ def train(args: argparse.Namespace) -> int:
         "success": [x for r in records for x in r["success"]],
         "wall_s": sum(r["wall_s"] for r in records),
         "eval_s": sum(r["eval_s"] for r in records),
+        "cpu_s": sum(r["cpu_s"] for r in records),
         "chunks": len(records),
         "rss_gb": max(r["rss_gb"] for r in records),
         "device_peak_gb": max(r["device_peak_gb"] for r in records),

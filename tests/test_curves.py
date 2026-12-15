@@ -6,7 +6,8 @@ its episodes from; an evaluation's episode draws its goal from (seed, step,
 episode) alone, so a run resumed in a new process evaluates on the
 episodes of the run never cut. The "metaworld" side's training layer
 (ModelFields) changes no step of Meta-World's, and with it a copy Ajax's
-checkpoint restores in a new pool steps on its own episode's bodies.
+checkpoint restores in a new pool steps on its own episode's bodies. A
+record file's last line cut short is dropped, the rest kept.
 """
 
 import gymnasium
@@ -19,6 +20,7 @@ from curves import (
     episode_seed,
     metaworld_env,
     metaworld_goals,
+    read_records,
 )
 
 
@@ -89,3 +91,14 @@ def test_a_copy_restored_in_a_new_pool_steps_on_its_episodes_drawer():
         again, _, reward_again, *_ = resumed.step(key, state, action)
         np.testing.assert_array_equal(np.asarray(again), np.asarray(obs))
         assert float(reward_again) == float(reward)
+
+
+def test_a_last_line_cut_short_is_dropped_and_the_file_repaired(tmp_path):
+    path = tmp_path / "chunks.jsonl"
+    path.write_text('{"end": 100}\n{"end": 200}\n{"end": 3')
+    assert read_records(path) == [{"end": 100}, {"end": 200}]
+    assert path.read_text().endswith('{"end": 3')  # read only
+    assert read_records(path, repair=True) == [{"end": 100}, {"end": 200}]
+    assert path.read_text() == '{"end": 100}\n{"end": 200}\n'
+    path.write_text('{"end": 1')
+    assert read_records(path, repair=True) == [] and path.read_text() == ""
