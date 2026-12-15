@@ -9,11 +9,11 @@ from mujoco import mjx
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
 from metaworld_mjx.envs._helpers import (
-    xmat_to_quat_xyzw,
     as_f32,
     pack_interleaved_obj_obs,
     sample_hstack_rand_vec,
     set_free_joint_xyz,
+    xmat_to_quat_xyzw,
 )
 from metaworld_mjx.envs.sawyer_xyz import OBS_OBJ_MAX_LEN, SawyerXYZConfig, SawyerXYZEnv
 from metaworld_mjx.utils import reward as reward_utils
@@ -123,7 +123,9 @@ class SawyerStickPushEnvV3(_SawyerStickBase):
         insertion_z = mjx_env.site_xpos(data, jnp.array(self._insertion_site_id))[2]
         reset_state = dict(reset_state)
         reset_state["goal_pos"] = jnp.concatenate([reset_state["goal_pos"][:2], jnp.array([insertion_z])])
-        return model, data, reset_state
+        # Meta-World writes this goal, at the insertion's height, into the site.
+        site_pos = model.site_pos.at[self._goal_site_id].set(reset_state["goal_pos"])
+        return model.replace(site_pos=site_pos), data, reset_state
 
     def sample_reset_state(self, rng):
         low, high = self.random_reset_bounds()
