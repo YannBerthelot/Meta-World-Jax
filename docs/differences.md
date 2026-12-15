@@ -35,16 +35,17 @@ has one (the gripper's box pads on cylindrical objects and parts). MuJoCo Warp
 computes in float32; C MuJoCo, in Meta-World, in float64. Warp also runs on
 the CPU, slowly.
 
-- **Warp patches.** MuJoCo Warp 3.10 differs from C MuJoCo 3.10 in five places
-  that mattered here. Each is a patch that rebuilds the Warp function from its
-  source with anchored edits (`warp_multiccd.py`, `warp_gjk.py`,
-  `warp_boxbox.py`, `warp_margins.py`, `warp_weld.py`; one call,
-  `warp_patches.apply_warp_patches()`, applies them). They are gated to the
-  MuJoCo version they were written against (3.10; the box-box patch also 3.11),
-  fail an assertion rather than apply to code that does not match, and stay
-  off, with a warning, if Warp built a kernel before metaworld-mjx was
-  imported. Without the margins patch the environment zeroes the margins.
-  What each does and what it fixed is under "Fixed in this fork".
+- **Warp patches.** On MuJoCo 3.10 the port carried five patches to MuJoCo
+  Warp (`warp_multiccd`, `warp_gjk`, `warp_boxbox`, `warp_margins`,
+  `warp_weld`). MuJoCo Warp 4.1 does what each fixed upstream, checked by the
+  patch's own test against C 4.1 without it, and they are deleted (below).
+  One patch remains, `warp_flush`: shallow overlaps of curved geoms, which
+  Warp 4.1's float32 GJK drops and C keeps. It rebuilds Warp's CCD kernel
+  builder from its source with anchored edits, is gated to MuJoCo 4.1,
+  fails an assertion rather than apply to code that does not match, and
+  stays off, with a warning, if Warp built a convex kernel before
+  metaworld-mjx applied it (`warp_patches.apply_warp_patches()`). What each
+  patch does and what it fixed is under "Fixed in this fork".
 - **Float32 noise floor.** Rounding Meta-World's start state to float32
   (`tools/fp_floor.py`) changes no episode's success on the 50 tasks and keeps
   48 tasks' mean return within 5%; checks.md ("Episode by episode, and the
@@ -67,11 +68,11 @@ the CPU, slowly.
 ## Contacts
 
 - **Contact margins.** Meta-World's gripper pads and claws have a 1 mm margin
-  (contact starts 1 mm before touching). They are kept. MuJoCo Warp refuses a
-  margin on a pair that takes multi-point contacts; `warp_margins` lets it
-  through for the pairs where Warp then does what C does (a box or mesh on a
-  mesh, a box on a box with native CCD off, capsules, spheres and cylinders on
-  a box). Model diff finds no margin that differs.
+  (contact starts 1 mm before touching). They are kept. MuJoCo Warp 3.10
+  refused a margin on a pair that takes multi-point contacts and the
+  `warp_margins` patch let it through; Warp 4.1 takes them upstream
+  (tests/test_warp_margins.py, against C 4.1). Model diff finds no margin
+  that differs.
 - **Native CCD off.** The models are loaded with `mjDSBL_NATIVECCD`. In
   MuJoCo Warp this only sends a box on a box to its primitive collider, as C's
   `mjc_BoxBox` is. It does not do that in C: there the flag would send convex
@@ -282,21 +283,27 @@ at `973aff4` where it measures the same thing.
   where C gets up to five, so the pads held cylinders about 5 mm tighter (the
   gripper reading 0.45 against 0.52 holding push-v3's puck). A puck-sized
   cylinder on a box, 150 poses at 0.2-2 mm depth: C 3.69 points a pose, Warp
-  1.0 before and 3.69 after.
+  1.0 before and 3.69 after. *Deleted on 4.1* (42e954a): Warp 4.1's convex
+  collider clips to a polygon as C 4.1 does: C 4.1 clips flat-faced pairs
+  (box, mesh, cylinder), margined or not, in one pass, and rotates only
+  where that is unavailable; 150 poses 0.2-2 mm deep, counts agree 150/150.
 - **Warp's GJK and EPA start as C's** (f91f974, 2bce0de, `warp_gjk`). A
   fallback to C's exact intersection test on shallow contacts, and the
   origin-on-face threshold in single precision; and MuJoCo 3.13's restore of a
   geom's size after the deep-capsule path (Warp 3.10 to 3.12 zeroed a
   cylinder's radius). A cylinder on a box 1-50 um deep, 150 poses: points 2.82
   to 3.72 (C 3.73), poses touching in C only 37 to 0; a capsule's axis 1-5 mm
-  inside a cylinder: touching in C only 68 to 0.
+  inside a cylinder: touching in C only 68 to 0. *Deleted on 4.1* (42e954a):
+  C 4.1 removed the intersection test and Warp 4.1 stops GJK as C does; the
+  shallow pairs it still drops are `warp_flush`'s (below).
 - **Box-box as C 3.10's** (259405a, `warp_boxbox`). Five departures from
   `_boxbox` and `mjc_BoxBox` put back (axis choice in float32, edge-edge
   corners, incident corners, the closest corner kept, the 1% filter). Contact
   pairs on five tasks: box-box rows with a different point count 21 of 35 to 0
   of 35, depth gap 8.7e-4 to 3.1e-7 m; bin-picking-v3 median steps to success
   173 to 116 (Meta-World 118), return -17.5% to -0.2%; at `973aff4` 118 and
-  117 steps, -0.7%.
+  117 steps, -0.7%. *Deleted on 4.1* (ceb092d): Warp 4.1's box-box collider
+  follows C 4.1's (tests/test_warp_boxbox.py, no patch).
 - **The 1 mm gripper margins kept** (50d097d, 807ec35, `warp_margins`).
   Zeroing them was the largest remaining source of gaps. Zeroed to kept, 256
   episodes: dial-turn-v3 median steps to success 101 to 72 (Meta-World 72),
@@ -306,7 +313,8 @@ at `973aff4` where it measures the same thing.
   assembly rows of that commit mix margins with the GJK fix; the recheck
   measures each task once. At `973aff4`: dial-turn-v3 72 against 71 steps and
   -0.5%, hammer-v3 +0.7%, coffee-push-v3 -0.8% (not shown equal),
-  peg-insert-side-v3 success 252 against 254 and +0.5%.
+  peg-insert-side-v3 success 252 against 254 and +0.5%. *Deleted on 4.1*
+  (8b5ccd0): Warp 4.1's put_model takes the margins.
 - **Weld rows' reference acceleration** (efdf092, `warp_weld`). C 3.10
   subtracts Jdot v from a weld row's reference acceleration, with the state's
   own body velocities. Warp 3.10 read the previous substep's (its
@@ -319,7 +327,20 @@ at `973aff4` where it measures the same thing.
   puck's quaternion) and window-close (6e-5, open). One step from Meta-World's
   states, largest hand gap reach 3.6e-5 to 3.1e-7, faucet-close 4.2e-4 to
   3.6e-7, window-close 2.8e-3 to 8.4e-4 (bob CPU,
-  `docs/data/one-step-cpu-weld.jsonl`, `drift-cpu-weld.jsonl`).
+  `docs/data/one-step-cpu-weld.jsonl`, `drift-cpu-weld.jsonl`). *Deleted on
+  4.1* (0fa1916): Warp 4.1 gives C's weld rows upstream
+  (tests/test_warp_weld.py, 5 of 5 without the patch).
+- **Shallow overlaps of curved geoms** (4a50baf, b1a20d5, `warp_flush`;
+  MuJoCo 4.1 only). Warp 4.1's float32 GJK on a cylinder or capsule can stall
+  1 to 2.5 um from the origin and drop a pair C keeps. Where Warp is about to
+  drop such a pair, the patch runs GJK and EPA again on both geoms grown by
+  0.1 mm and keeps the pair, as one contact, if it overlaps by more than
+  float32's rounding (4 ulp of its largest world coordinate). A cylinder
+  1-50 um deep in a box: touching 141 to 150 of 150 poses (C 150). Faces at
+  exactly zero clearance are left without a contact (C 4.1 keeps the
+  button's against its housing, one a box, and not stick-push's thermos on
+  the table); keeping them gave the button C's contacts but invented the
+  thermos's (stick-push reset gap 1.6e-7 to 1.1e-3 m).
 - **Fixed geometry at TF32** (c5fc753). On an L40S, `StaticGeoms.refresh`'s
   two float32 products ran in TF32 inside a vmapped reset: fixed geoms up to
   0.24 mm from Meta-World's in 33 of 50 tasks; after, at most 9e-8 m.

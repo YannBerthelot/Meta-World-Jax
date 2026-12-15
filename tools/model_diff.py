@@ -55,7 +55,6 @@ ISLAND = int(mujoco.mjtDisableBit.mjDSBL_ISLAND)
 #: The port's documented changes to Meta-World's model (docs/differences.md):
 #: field -> (the port's value, or for flags the bits it may add; where).
 DOCUMENTED = {
-    "geom_margin": (0.0, "Contacts: margins zeroed"),
     "opt.iterations": (6, "Solver: 6 Newton iterations"),
     "opt.ls_iterations": (6, "Solver: 6 line-search iterations"),
     "opt.disableflags": (
@@ -101,7 +100,17 @@ ABSENT_REVIEWED = {
     "mesh_scale": "applied at compile to mesh_vert",
     "jnt_actuatorid": "C reads it to add actuator_damping/armature, all zero here",
     "tree_bodyadr": "C's sleeping (off) and islands",
+    # MuJoCo 4.
+    "actuator_outadr": "one force output an actuator (nout = nu): Warp's per-actuator fields",
+    "actuator_outnum": "one force output an actuator (nout = nu)",
+    "nout": "one force output an actuator (nout = nu)",
+    "mesh_extrema": "C's support-function shortcut; Warp searches its own way",
+    "geom_castshadow": "rendering only",
 }
+#: Fields that hold asset file paths and their sizes: MuJoCo 4 records the
+#: resolved paths, and the port loads its own copies of Meta-World's assets
+#: from its package, so they differ by install location only.
+PATH_FIELDS = ("paths", "npaths", "nbuffer", "mesh_pathadr", "tex_pathadr", "hfield_pathadr", "skin_pathadr")
 #: Field prefixes whose leading index is not mjOBJ_<PREFIX>.
 OBJECT_NAMES = {
     "jnt": "JOINT",
@@ -264,6 +273,8 @@ def compare(
     """
     differences = []
     for field in sorted(set(reference) | set(port)):
+        if field in PATH_FIELDS:
+            continue
         if field not in port:
             differences.append(_absent(field, reference[field]))
             continue
@@ -357,11 +368,10 @@ def metaworld_models(task: str, resets: int, seed: int):
 
 def with_documented_changes(model: mujoco.MjModel, config) -> mujoco.MjModel:
     """Meta-World's model with the changes docs/differences.md lists for the
-    C model (zero margins, the config's solver iterations, native CCD off),
-    made here rather than by the port's loader. mjDSBL_ISLAND is not set: it
-    is added later, by ``mjx.put_model``."""
+    C model (the config's solver iterations, native CCD off), made here
+    rather than by the port's loader. mjDSBL_ISLAND is not set: it is added
+    later, by ``mjx.put_model``."""
     model = copy.copy(model)
-    model.geom_margin[:] = 0.0
     model.opt.iterations = config.solver_iterations
     model.opt.ls_iterations = config.ls_iterations
     model.opt.disableflags |= NATIVECCD

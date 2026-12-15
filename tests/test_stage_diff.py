@@ -45,10 +45,16 @@ def test_c_stages_in_order_are_mj_step():
         np.testing.assert_array_equal(staged.qvel, stepped.qvel)
 
 
+#: MuJoCo 4 records resolved asset paths (and _sizes counts their characters):
+#: the package loads its own copies of Meta-World's assets, elsewhere on disk.
+PATH_FIELDS = {"_sizes", "mesh_pathadr", "tex_pathadr", "hfield_pathadr", "skin_pathadr"}
+
+
 def _differing(a, b) -> set[str]:
     return {
         name for name in dir(a)
-        if isinstance(getattr(a, name), np.ndarray)
+        if name not in PATH_FIELDS
+        and isinstance(getattr(a, name), np.ndarray)
         and not np.array_equal(getattr(a, name), getattr(b, name))
     }
 

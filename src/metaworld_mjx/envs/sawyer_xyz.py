@@ -38,6 +38,36 @@ class SawyerXYZConfig:
     solver_iterations: int = 6
     ls_iterations: int = 6
     zero_geom_margins: bool = False
+    # MuJoCo Warp's deterministic mode (DeterminismType.ALL): contacts sorted,
+    # constraint rows in canonical order, reductions without float atomics, so
+    # that a run on a GPU repeats bit for bit. About 1.5x the step time on an
+    # L40S in a pilot (push-v3, 16 and 1,024 worlds). Off by default: GPU runs
+    # then differ from run to run (docs/differences.md). Warp only.
+    deterministic: bool = False
+
+
+def _deterministic(model: mjx.Model) -> mjx.Model:
+    """``model`` with MuJoCo Warp's every determinism feature on."""
+    from mujoco.mjx.third_party.mujoco_warp._src.types import DeterminismType
+
+    if not hasattr(model.opt._impl, "deterministic"):
+        raise ValueError("deterministic=True needs impl='warp' (MuJoCo Warp 4.1).")
+    impl = model.opt._impl.replace(deterministic=int(DeterminismType.ALL))
+    return model.replace(opt=model.opt.replace(_impl=impl))
+
+
+def _quiet_solver_iterations(model: mjx.Model) -> mjx.Model:
+    """``model`` without MuJoCo Warp's print when the solver stops at its
+    iteration limit. The port runs 6 iterations on purpose
+    (SawyerXYZConfig.solver_iterations), so Warp 4.1 would print it on most
+    steps; its other overflow warnings (contacts, constraints, CCD) stay on."""
+    from mujoco.mjx.third_party.mujoco_warp._src.types import OverflowType
+
+    if not hasattr(model.opt._impl, "warn_overflow"):  # not MuJoCo Warp
+        return model
+    warn = model.opt._impl.warn_overflow & ~int(OverflowType.ITERATIONS)
+    impl = model.opt._impl.replace(warn_overflow=warn)
+    return model.replace(opt=model.opt.replace(_impl=impl))
 
 
 class SawyerXYZEnv(abc.ABC):
@@ -45,24 +75,25 @@ class SawyerXYZEnv(abc.ABC):
 
     def __init__(self, config: SawyerXYZConfig | None = None):
         self.config = config or SawyerXYZConfig()
-        zero_geom_margins = self.config.zero_geom_margins
         if self.config.impl == "warp":
             # C MuJoCo's contacts for a box on a cylinder and similar pairs,
             # and for shallow overlaps, and C 3.10's box-box contacts
             # (docs/differences.md); applied before Warp builds a kernel.
             from metaworld_mjx.warp_patches import apply_warp_patches
 
-            # Meta-World's margins where Warp takes them as C MuJoCo does.
-            zero_geom_margins |= not apply_warp_patches()["margins"]
+            apply_warp_patches()
         self._mj_model = mjx_env.load_mj_model(
             str(self.xml_path),
             timestep=self.config.sim_dt,
             solver_iterations=self.config.solver_iterations,
             ls_iterations=self.config.ls_iterations,
-            zero_geom_margins=zero_geom_margins,
+            zero_geom_margins=self.config.zero_geom_margins,
         )
         self._reset_mocap_welds(self._mj_model)
         self._mjx_model = mjx.put_model(self._mj_model, impl=self.config.impl)
+        self._mjx_model = _quiet_solver_iterations(self._mjx_model)
+        if self.config.deterministic:
+            self._mjx_model = _deterministic(self._mjx_model)
         self._static_geoms = mjx_env.StaticGeoms(self._mj_model)
         # C MuJoCo places a site compiled at its body's frame (or inertial
         # frame) at that frame, whatever site_pos says (site_sameframe);
@@ -102,7 +133,7 @@ class SawyerXYZEnv(abc.ABC):
         if model.nmocap > 0 and model.eq_data is not None:
             for i in range(model.eq_data.shape[0]):
                 if model.eq_type[i] == mujoco.mjtEq.mjEQ_WELD:
-                    model.eq_data[i] = np.array(
+                    model.eq_data[i, :11] = np.array(
                         [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 5.0]
                     )
 
