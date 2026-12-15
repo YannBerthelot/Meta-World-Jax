@@ -23,9 +23,10 @@ TaskSelect = Literal["random", "pseudorandom"]
 # MuJoCo Warp gives all the worlds stepped at once one buffer of naconmax contact
 # slots, candidate pairs included, and a step that overflows it raises
 # (mjx_env.stop_if_overflowed). tools/warp_room.py, 8 worlds, after the
-# multi-point patch (docs/data/warp-room-cpu-6cf28ef.jsonl): under Meta-World's
-# expert the most one world held is 63 (button-press-v3), the most a batch held
-# 56.8 a world (button-press-v3); random actions held at most 38 (sweep-into-v3).
+# multi-point patch (docs/data/warp-room-cpu-6cf28ef.jsonl, all 50 tasks) and
+# the GJK fixes (warp-room-cpu-64b82b2.jsonl, the 12 busiest): under Meta-World's
+# expert the most one world held is 64 (button-press-v3), the most a batch held
+# 56.6 a world (button-press-v3); random actions held at most 38 (sweep-into-v3).
 # 96 a lane is 1.5 times the first. On Warp's CPU backend a step's time grows
 # with naconmax, as its narrowphase kernels are launched over every slot.
 _NACONMAX_PER_LANE = 96

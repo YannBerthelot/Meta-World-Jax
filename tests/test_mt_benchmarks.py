@@ -584,7 +584,7 @@ def test_a_vector_env_holds_the_contacts_of_64_lanes_pressing_buttons():
     MuJoCo Warp's contact buffer is shared by all lanes and sized
     num_envs * _NACONMAX_PER_LANE, and a step that overflows it raises.
     button-press-v3 under Meta-World's expert holds the most of the 50 tasks
-    (63 contacts in a world, 57 a world over a batch of 8); with 32 slots a
+    (64 contacts in a world, 57 a world over a batch of 8); with 32 slots a
     lane, 64 lanes overflow once the button is pressed."""
     from metaworld import policies
 
