@@ -4,9 +4,11 @@ Meta-World's scripted expert runs fully observable from frozen reset vectors.
 Every --every steps, before one of the step's substeps (in turn), its state
 (STATE_FIELDS) starts MuJoCo's pipeline, run one stage at a time (STAGES,
 kinematics to the Euler step) by C MuJoCo on Meta-World's model, by C MuJoCo
-on this package's model (margins zeroed, 6 solver iterations) and by MuJoCo
-Warp on this package's model. C's models have their real numbers rounded to
-float32 and the state is rounded too, so both sides start from Warp's numbers.
+on this package's model (as the environments load it: 6 solver iterations,
+margins zeroed only where Warp's patches do not hold) and by MuJoCo Warp, with
+this package's patches (warp_patches), on this package's model. C's models
+have their real numbers rounded to float32 and the state is rounded too, so
+both sides start from Warp's numbers.
 After each stage the MjData fields the stage writes are compared three ways:
 
 - metaworld: Warp against C on Meta-World's model (the oracle), both run
@@ -175,11 +177,11 @@ STAGES = (
 
 
 def warp_modules(device: str = "cpu"):
-    """MuJoCo Warp's modules, with this package's multi-point patch applied
-    first, as the environments do, on ``device``."""
-    from metaworld_mjx.warp_multiccd import patch_warp_convex_search
+    """MuJoCo Warp's modules on ``device``, with this package's patches
+    applied first by the environments' own call (``patches``: which hold)."""
+    from metaworld_mjx.warp_patches import apply_warp_patches
 
-    patch_warp_convex_search()
+    patches = apply_warp_patches()
     import warp as wp
     from mujoco.mjx.third_party.mujoco_warp._src import (
         collision_driver,
@@ -198,6 +200,7 @@ def warp_modules(device: str = "cpu"):
     return argparse.Namespace(
         collision_driver=collision_driver, constraint=constraint, forward=forward,
         io=io, island=island, smooth=smooth, solver=solver, support=support, types=types,
+        patches=patches,
     )
 
 
@@ -600,15 +603,18 @@ def c_model(model, native_ccd: bool = True):
 
 def port_model(metaworld_model, xml_path):
     """This package's model for Meta-World's, as the environments load it
-    (mjx_env.load_mj_model with make()'s defaults), with the bodies and sites
+    (SawyerXYZEnv.__init__ with make()'s defaults: margins zeroed only where
+    this package's Warp patches do not hold), with the bodies and sites
     Meta-World's reset moved."""
     from metaworld_mjx import mjx_env
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
+    from metaworld_mjx.warp_patches import apply_warp_patches
 
     config = SawyerXYZConfig()
+    zero_geom_margins = config.zero_geom_margins or not apply_warp_patches()["margins"]
     model = mjx_env.load_mj_model(
         str(xml_path), timestep=config.sim_dt, solver_iterations=config.solver_iterations,
-        ls_iterations=config.ls_iterations, zero_geom_margins=config.zero_geom_margins,
+        ls_iterations=config.ls_iterations, zero_geom_margins=zero_geom_margins,
     )
     SawyerXYZEnv._reset_mocap_welds(model)
     model.body_pos[:] = metaworld_model.body_pos
@@ -738,7 +744,7 @@ def main() -> None:
                             per_stage))
     summary = summarise(results)
     row = {"task": arguments.task, "commit": _commit(), **_environment(),
-           "warp_device": arguments.device, "states": len(results),
+           "warp_device": arguments.device, "warp_patches": W.patches, "states": len(results),
            "episodes": arguments.episodes, "steps": arguments.steps, "every": arguments.every,
            "seed": arguments.seed, "seconds": round(time.time() - start, 1),
            "tolerance": {"perturbation": PERTURBATION, "floor_factor": FLOOR_FACTOR,

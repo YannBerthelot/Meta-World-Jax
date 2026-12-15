@@ -1,12 +1,14 @@
 """tools/stage_diff.py: C MuJoCo's pipeline stage by stage against MuJoCo Warp.
 
 Contract (from the tool's docstring and docs/differences.md): run in order,
-the C stages are mj_step; the package's model is Meta-World's but for the
-zeroed margins, native CCD off and 6 solver iterations; contacts are matched
-as sets of geom pairs and positions, whatever their order; given C's inputs,
-Warp's stages without contacts or constraints agree with C's to float32; and
-Meta-World's 1 mm gripper margins give contacts that Warp, without margins,
-does not have. The full sweep over the 50 tasks is the tool itself.
+the C stages are mj_step; the package's model is the environments' (their
+patches to MuJoCo Warp, their margins), which is Meta-World's but for native
+CCD off and 6 solver iterations; contacts are matched as sets of geom pairs
+and positions, whatever their order; and given C's inputs, Warp's stages
+without contacts or constraints depart from C's by no more than the tool's
+threshold (ten times C's own change when the state moves by 2**-20, plus
+1e-5 of the field's scale). The full sweep over the 50 tasks is the tool
+itself.
 """
 
 import types
@@ -43,21 +45,38 @@ def test_c_stages_in_order_are_mj_step():
         np.testing.assert_array_equal(staged.qvel, stepped.qvel)
 
 
+def _differing(a, b) -> set[str]:
+    return {
+        name for name in dir(a)
+        if isinstance(getattr(a, name), np.ndarray)
+        and not np.array_equal(getattr(a, name), getattr(b, name))
+    }
+
+
 def test_package_model_is_metaworlds_but_for_the_documented_changes():
     """Catches a body or site that Meta-World's reset moves (peg-insert-side's
     box and goal) left where the file puts it: its contacts would be blamed
     on Warp."""
     model, _ = next(metaworld_states("peg-insert-side-v3", 1, 1, 1, seed=0))
     port = port_model(model, ENV_CLS_MAP["peg-insert-side-v3"].xml_path.fget(None))
-    differing = {
-        name for name in dir(model)
-        if isinstance(getattr(model, name), np.ndarray)
-        and not np.array_equal(getattr(model, name), getattr(port, name))
-    }
-    assert differing == {"geom_margin"}
-    assert not port.geom_margin.any()
+    assert _differing(model, port) == set()
     assert (port.opt.iterations, port.opt.ls_iterations) == (6, 6)
     assert port.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_NATIVECCD
+
+
+def test_package_model_is_the_environments():
+    """Catches the tool loading another model than the environments run: it
+    zeroed Meta-World's 1 mm gripper margins after the environments began to
+    keep them, so every pad contact within a margin was missing on both C's
+    and Warp's side of the same-model comparison; and Warp's put_model must
+    take the kept margins in the tool's process (the margin patch held)."""
+    model, _ = next(metaworld_states("push-v3", 1, 1, 1, seed=0))
+    env = ENV_CLS_MAP["push-v3"]()
+    port = port_model(model, ENV_CLS_MAP["push-v3"].xml_path.fget(None))
+    # The reset's placements are Meta-World's in the tool, the file's in a new env.
+    assert _differing(env.mj_model, port) <= {"body_pos", "site_pos"}
+    assert port.geom_margin.any()
+    warp_modules("cpu").io.put_model(port)
 
 
 def contacts(*listed, excluded=()):
@@ -118,11 +137,3 @@ def test_stages_without_contacts_agree_given_cs_inputs(push_departures):
     for departures in push_departures:
         assert not [d for d in departures["isolated"] if d and d["stage"] in smooth]
 
-
-def test_metaworlds_pad_margins_give_contacts_warp_has_not(push_departures):
-    """Catches comparing Warp to the package's model where the oracle is
-    Meta-World's: holding the puck, Meta-World's 1 mm pad margins keep pad
-    contacts that Warp, with margins zeroed, does not find."""
-    counts = [d for departures in push_departures for d in departures["metaworld"]
-              if d and d["stage"] == "collision" and "count" in d]
-    assert any("pad" in d["object"] and d["count"][0] > d["count"][1] for d in counts)
