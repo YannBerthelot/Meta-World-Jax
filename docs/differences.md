@@ -109,9 +109,20 @@ warm start, Newton converges well within 6 iterations).
   MT and ML benchmark) both runs place the same task. Unfrozen, the two runs
   draw two vectors, and dial-turn-v3 keeps its push point from the first. The
   port, and the checks, follow the frozen behaviour.
-- **peg-unplug-side-v3.** Meta-World's reset runs the task's reset twice and
-  leaves the plug spinning from the first; Warp does not reproduce that
-  angular velocity (up to 7 rad/s at reset). Positions match.
+- **The second reset.** Meta-World's reset runs reset_model, mj_resetData,
+  reset_model: the second call settles the hand with the bodies the first
+  call moved and every joint back at its model value. On 9 tasks that changes
+  the start (`tools/reset_sequence.py`, C MuJoCo, 64 draws): the box tilts or
+  knocks box-close's lid, the peg knocks disassemble's nut, the door stops
+  the hand on door-lock and door-unlock, the handle stops the gripper on the
+  four handle tasks, the box sets peg-unplug-side's plug spinning. The port
+  settles those tasks as the second call does, from mj_resetData's defaults;
+  the first call's settle leaves nothing (in C, skipping it changes no reset)
+  and is skipped. Where something is knocked, float32 Warp knocks it a little
+  differently: disassemble's nut up to 0.9 in its quaternion, box-close's lid
+  up to 4.5e-3, peg-unplug-side's plug spin by a median 0.01 rad/s and, in
+  one or two draws of 64, by 9 to 50 rad/s depending on the CPU (Meta-World's
+  spins reach 32 rad/s).
 
 ## Rewards and info
 
