@@ -836,6 +836,59 @@ from step 455, 3e-7; 16 worlds from step 3, 2e-6). `--xla_gpu_deterministic_ops=
 is therefore one draw of a chaotic contact system, not a number to the last
 digit: this is part of why 256 episodes and intervals are used above.
 
+## Speed
+
+Timed on bob in windows the owner approved (labd plans
+`2026-12-15-mwmjx-speed-4`, `-5`, `-6`), at `973aff4`:
+metaworld-mjx alone on a locked NVIDIA L40S with 6 locked host cores,
+Meta-World 3.1.2 on locked CPU cores (an L3 group of 6 cores each, SMT
+siblings idle). Raw rows: `docs/data/speed-gpu-973aff4.jsonl`,
+`speed-cpu-973aff4.jsonl`, `patch-cost-gpu-973aff4.jsonl`,
+`train-cost-973aff4.jsonl` (`tools/speed.py`, `tools/train_cost.py`). Each
+rate is the median of 3 repeats of 1,000 steps after compiling and warming
+up, the expert's goals drawn as MT1's.
+
+Environment steps per second (all envs together):
+
+| Task | metaworld-mjx, 1 env | 16 | 256 | 1,024 | 4,096 | Meta-World, 1 env | Meta-World, best async (1, 16 or 32 processes) | 4,096 envs against best async |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| reach-v3 | 330 | 3,810 | 34,178 | 111,674 | 285,267 | 2,777 | 12,335 | 23x |
+| push-v3 | 330 | 3,798 | 33,864 | 111,416 | 284,455 | 1,460 | 11,045 | 26x |
+| pick-place-v3 | 330 | 3,846 | 34,167 | 112,324 | 284,321 | 1,468 | 10,216 | 28x |
+| door-open-v3 | 448 | 4,011 | 19,889 | 53,623 | 145,988 | 3,174 | 14,136 | 10x |
+| drawer-open-v3 | 458 | 5,688 | 42,633 | 106,820 | 245,143 | 4,635 | 17,782 | 14x |
+| drawer-close-v3 | 448 | 4,333 | 31,360 | 84,284 | 221,415 | 4,339 | 16,687 | 13x |
+| button-press-topdown-v3 | 455 | 6,468 | 63,189 | 178,374 | 349,421 | 4,854 | 17,433 | 20x |
+| peg-insert-side-v3 | 438 | 5,856 | 48,676 | 154,340 | 367,736 | 2,656 | 13,438 | 27x |
+| window-open-v3 | 452 | 6,156 | 40,645 | 96,368 | 208,004 | 4,704 | 18,442 | 11x |
+| window-close-v3 | 450 | 6,361 | 68,767 | 145,872 | 291,808 | 4,451 | 17,987 | 16x |
+| handle-press-side-v3 | 401 | 2,215 | 10,943 | 32,397 | 96,256 | 4,932 | 16,102 | 6x |
+| door-close-v3 | 453 | 6,458 | 72,226 | 222,276 | 375,497 | 3,285 | 15,764 | 24x |
+| stick-pull-v3 | 359 | 4,882 | 42,111 | 98,497 | 199,838 | 1,417 | 12,301 | 16x |
+
+One metaworld-mjx environment is slower than one Meta-World environment
+(330 to 458 steps/s against 1,417 to 4,932): a step is a GPU launch. From
+16 environments on it is faster, and at 4,096 it is 6 to 28 times the best
+Meta-World ran on 32 processes. handle-press-side-v3 is the slowest task on
+the GPU and among the fastest on the CPU.
+
+**The cost of this fork's Warp patches** (pick-place-v3 and bin-picking-v3,
+256 envs, each patch left out in turn): on pick-place-v3, 34,167 steps/s
+with every patch, 50,241 without the multi-point contact search, 36,228
+without the GJK patch, 34,052 without the box-box patch, 35,090 without the
+margins patch, 50,748 without all four. The multi-point search (the
+contacts C MuJoCo finds and Warp did not) costs about a third of the rate
+there; the others cost nothing measurable. On bin-picking-v3 no patch costs
+anything measurable (53,278 to 53,997 steps/s).
+
+**SAC's training cost** (Ajax's SAC with its defaults, 1 env, seed 1, 2
+chunks of 50,000 steps, no evaluation; door-close-v3 and
+handle-press-side-v3): Meta-World 0.19 to 0.24 h per 100,000 steps, using
+4.0 to 4.3 cores (measured: the run's thread settings did not hold it to
+one); metaworld-mjx 0.12 to 0.15 h per 100,000 steps on the L40S, using 1.1
+host cores. With one environment SAC is bound by the agent, not the physics,
+on both sides.
+
 ## Not checked yet
 
 - Learning: an agent trained from scratch on both sides, as gymnasium-mjx
@@ -845,8 +898,6 @@ digit: this is part of why 256 episodes and intervals are used above.
 - The MT and ML benchmarks' goals and task lists are checked (test suite); a
   learning comparison on them is not.
 - Long open-loop drift beyond 500 steps; more than 8 episodes of drift.
-- Speed: measured by `tools/speed.py` and `train_cost.py`; no result is
-  recorded here.
 
 ## Rerunning
 
