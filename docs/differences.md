@@ -113,6 +113,14 @@ warm start, Newton converges well within 6 iterations).
   leaves the plug spinning from the first; Warp does not reproduce that
   angular velocity (up to 7 rad/s at reset). Positions match.
 
+- **Vector environments' `final_obs`.** Gymnasium's vector environments put
+  `None` in `final_obs` on lanes that are not done, keep a done lane's step
+  info in `final_info` and give the reset's info at the top level. The port's
+  arrays keep their shape: `final_obs` holds every lane's last observation
+  and `_final_obs` marks the done lanes; there is no `final_info` (the step's
+  reward, metrics and done flags stay in the state), and `info` holds the
+  reset's values on done lanes.
+
 ## Rewards and info
 
 - **stick-push-v3's success needs the gripper to touch the stick.** Meta-World
