@@ -20,9 +20,15 @@ from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
 EnvDict = OrderedDict[str, Type[SawyerXYZEnv]]
 TaskSelect = Literal["random", "pseudorandom"]
 
-# MJX Warp shares one collision workspace across vmap lanes; naconmax must scale
-# with num_envs (worst MetaWorld tasks need ~32 contact slots per lane at 512 lanes).
-_NACONMAX_PER_LANE = 32
+# MuJoCo Warp gives all the worlds stepped at once one buffer of naconmax contact
+# slots, candidate pairs included, and a step that overflows it raises
+# (mjx_env.stop_if_overflowed). tools/warp_room.py, 8 worlds, after the
+# multi-point patch (docs/data/warp-room-cpu-6cf28ef.jsonl): under Meta-World's
+# expert the most one world held is 63 (button-press-v3), the most a batch held
+# 56.8 a world (button-press-v3); random actions held at most 38 (sweep-into-v3).
+# 96 a lane is 1.5 times the first. On Warp's CPU backend a step's time grows
+# with naconmax, as its narrowphase kernels are launched over every slot.
+_NACONMAX_PER_LANE = 96
 
 _N_GOALS = 50
 

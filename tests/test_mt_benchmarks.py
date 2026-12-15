@@ -576,3 +576,28 @@ def test_a_done_lane_returns_its_last_observation_as_gymnasiums_vector_envs_do()
             rtol=0,
             atol=OBS_TOLERANCE,
         )
+
+
+@pytest.mark.slow
+def test_a_vector_env_holds_the_contacts_of_64_lanes_pressing_buttons():
+    """Catches a per-lane contact room below what the busiest task holds:
+    MuJoCo Warp's contact buffer is shared by all lanes and sized
+    num_envs * _NACONMAX_PER_LANE, and a step that overflows it raises.
+    button-press-v3 under Meta-World's expert holds the most of the 50 tasks
+    (63 contacts in a world, 57 a world over a batch of 8); with 32 slots a
+    lane, 64 lanes overflow once the button is pressed."""
+    from metaworld import policies
+
+    task, num_envs = "button-press-v3", 64
+    rand_vecs = mb.rand_vecs_for_env(mb.MT1(task, seed=0).train_tasks, task)
+    venv = mb.VectorEnv(task, rand_vecs, num_envs, partially_observable=False)
+    expert = policies.ENV_POLICY_MAP[task]()
+    state = venv.reset(jax.random.key(0))
+    pressed = np.zeros(num_envs, dtype=bool)
+    for _ in range(200):
+        obs = np.asarray(state.obs, dtype=np.float64)
+        actions = np.stack([expert.get_action(o) for o in obs])
+        state = venv.step(state, jnp.asarray(actions, dtype=jnp.float32))
+        pressed |= np.asarray(state.metrics["success"]) == 1.0
+    # Most lanes reached the button, where the contacts are.
+    assert pressed.mean() > 0.5
