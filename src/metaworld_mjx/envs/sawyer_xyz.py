@@ -15,7 +15,6 @@ from mujoco import mjx
 from metaworld_mjx import mjx_env
 from metaworld_mjx.utils import reward as reward_utils
 
-
 MOCAP_QUAT = jnp.array([1.0, 0.0, 1.0, 0.0])
 HAND_SPACE_LOW = jnp.array([-0.525, 0.348, -0.0525])
 HAND_SPACE_HIGH = jnp.array([0.525, 1.025, 0.7])
@@ -71,6 +70,15 @@ class SawyerXYZEnv(abc.ABC):
         self._reset_mocap_welds(self._mj_model)
         self._mjx_model = mjx.put_model(self._mj_model, impl=self.config.impl)
         self._static_geoms = mjx_env.StaticGeoms(self._mj_model)
+        # C MuJoCo places a site compiled at its body's frame (or inertial
+        # frame) at that frame, whatever site_pos says (site_sameframe);
+        # MuJoCo Warp always adds site_pos. Meta-World's reset writes world
+        # coordinates into two such sites (basketball's and sweep's goals),
+        # which C therefore ignores: the port's reset keeps their offsets.
+        frames = mujoco.mjtSameFrame
+        same = (frames.mjSAMEFRAME_BODY, frames.mjSAMEFRAME_INERTIA)
+        sameframe = np.isin(self._mj_model.site_sameframe, same)
+        self._sameframe_sites = np.flatnonzero(sameframe)
         self._post_init_ids()
         self._init_qpos = jnp.array(self._mj_model.qpos0)
         self._init_qvel = jnp.zeros(self._mj_model.nv)
@@ -343,6 +351,9 @@ class SawyerXYZEnv(abc.ABC):
         model, data = self.apply_reset_state(model, data, reset_state)
         data = self._static_geoms.refresh(model, data)
         model, data, reset_state = self.finalize_reset(model, data, reset_state)
+        sites = self._sameframe_sites
+        compiled = self._mjx_model.site_pos[sites]
+        model = model.replace(site_pos=model.site_pos.at[sites].set(compiled))
         data = self._static_geoms.refresh(model, data)
         if not reset_state.get("skip_final_forward", False):
             data = mjx.forward(model, data)

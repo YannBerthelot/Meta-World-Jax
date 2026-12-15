@@ -24,7 +24,7 @@ from metaworld.env_dict import ALL_V3_ENVIRONMENTS
 
 TOL = 1e-6
 #: The tasks whose sites were misplaced, run by default; the rest are slow.
-DEFAULT = {"soccer-v3", "stick-push-v3"}
+DEFAULT = {"basketball-v3", "soccer-v3", "stick-push-v3", "sweep-v3"}
 
 
 def _metaworld(task: str):
@@ -55,7 +55,9 @@ def _metaworld(task: str):
 def test_goal_sites_are_where_c_mujoco_puts_them(task):
     """soccer-v3: the port never wrote the goal into its site (8.7 cm off);
     stick-push-v3: it wrote the goal before taking the insertion's height
-    (1 mm low)."""
+    (1 mm low); basketball-v3 and sweep-v3: Meta-World writes world
+    coordinates into a same-frame site, which C ignores and Warp applied
+    (0.81 and 0.68 m off)."""
     import jax
     import jax.numpy as jnp
 
