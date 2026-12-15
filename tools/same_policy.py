@@ -109,7 +109,10 @@ def summarise(success: np.ndarray, returns: np.ndarray) -> dict:
     }
 
 
-def metaworld_side(task: str, episodes: int, steps: int, seed: int) -> dict:
+def metaworld_side(
+    task: str, episodes: int, steps: int, seed: int, after_reset=None
+) -> dict:
+    """after_reset(env) -> obs, if given, runs after each reset (tools/fp_floor.py)."""
     import metaworld.env_dict as env_dict
     import metaworld.policies as policies
 
@@ -132,6 +135,8 @@ def metaworld_side(task: str, episodes: int, steps: int, seed: int) -> dict:
         env.reset()
         env._freeze_rand_vec = True
         obs, _ = env.reset()
+        if after_reset is not None:
+            obs = after_reset(env)
         for t in range(steps):
             obs, reward, _, _, info = env.step(policy.get_action(obs))
             returns[episode] += reward
