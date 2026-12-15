@@ -44,13 +44,15 @@ def test_whole_episodes_are_counted():
 
 
 def test_resume_skips_only_the_rows_this_commit_measured(tmp_path):
-    # Bug caught: a resumed run counting rows of another commit or batch size
-    # as measured, leaving the plan's table with old code's rates.
-    row = dict(zip(ROW, ("abc", "metaworld-mjx", "reach-v3", 256, 1000, 3, 0)))
+    # Bug caught: a resumed run counting rows of another commit, batch size or
+    # patch variant as measured, leaving the plan's table with old code's
+    # rates or an A/B with the patched row standing in for the unpatched one.
+    row = dict(zip(ROW, ("abc", "metaworld-mjx", "reach-v3", 256, 1000, 3, 0, "")))
     out = tmp_path / "speed.jsonl"
     out.write_text(json.dumps({**row, "steps_per_second": 1.0}) + "\n")
     held = measured(str(out))
     assert row_key(row) in held
     assert row_key({**row, "commit": "def"}) not in held
     assert row_key({**row, "n_envs": 1024}) not in held
+    assert row_key({**row, "without": "gjk"}) not in held
     assert measured(str(tmp_path / "none.jsonl")) == set()

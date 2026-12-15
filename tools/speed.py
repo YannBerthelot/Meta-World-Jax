@@ -22,7 +22,11 @@ step over each episode, followed by a vmapped reset onto a goal drawn from
 the same 50 (tools/curves.py's metaworld_goals). MuJoCo Warp gives all the
 worlds one contact buffer: naconmax is same_policy.CONTACTS_PER_WORLD slots
 a world, at least make()'s 2000. Compilation and one warm-up run are timed
-apart and left out of the rate.
+apart and left out of the rate. --without keeps some of metaworld_mjx's
+MuJoCo Warp patches off (one set a process: Warp builds its colliders once),
+for their cost against the patched step; margins hold only with multiccd
+and gjk, so withholding either zeroes Meta-World's margins too, and each
+row records the patches that held.
 
 Meta-World runs its own MT1 environment (Meta-World/MT1, which make_mt_envs
 builds) in Gymnasium's vector environments, with Meta-World's same-step
@@ -44,6 +48,7 @@ before the first row (checkout.committed): the recorded commit must be the
 code that ran.
 
     python tools/speed.py --task reach-v3 --envs 1 256 4096 --side mjx
+    python tools/speed.py --task pick-place-v3 --envs 4096 --without gjk boxbox
     JAX_PLATFORMS=cpu python tools/speed.py --task reach-v3 --envs 1 16 \
         --side sync async --out speed.jsonl
 """
@@ -67,7 +72,14 @@ LABELS = {
     "async": "metaworld (async)",
 }
 # What makes a row: a rerun with --resume skips the rows --out holds for these.
-ROW = ("commit", "side", "task", "n_envs", "steps", "repeats", "seed")
+ROW = ("commit", "side", "task", "n_envs", "steps", "repeats", "seed", "without")
+# metaworld_mjx's MuJoCo Warp patches (docs/differences.md): module, entry point.
+PATCHES = {
+    "multiccd": ("warp_multiccd", "patch_warp_convex_search"),
+    "gjk": ("warp_gjk", "patch_warp_gjk_intersect"),
+    "boxbox": ("warp_boxbox", "patch_warp_box_box"),
+    "margins": ("warp_margins", "patch_warp_margin_check"),
+}
 
 
 def cpu_ids(listing: str) -> set[int]:
@@ -156,6 +168,37 @@ def provenance() -> dict:
     }
 
 
+def withhold(names) -> None:
+    """Keeps the named patches off in this process: each entry point answers
+    that it does not hold, as on an unchecked MuJoCo release, wherever
+    metaworld_mjx holds it (warp_margins holds multiccd's and gjk's). Before
+    the first environment."""
+    import importlib
+    import sys
+
+    for module, _ in PATCHES.values():
+        importlib.import_module(f"metaworld_mjx.{module}")
+    for name in names:
+        module, entry = PATCHES[name]
+        original = getattr(sys.modules[f"metaworld_mjx.{module}"], entry)
+        for loaded, holder in list(sys.modules.items()):
+            if loaded.startswith("metaworld_mjx"):
+                for attribute, value in list(vars(holder).items()):
+                    if value is original:
+                        setattr(holder, attribute, lambda: False)
+
+
+def patches_held() -> list[str]:
+    """The patches that held in this process (each module's ``_applied``)."""
+    import sys
+
+    return sorted(
+        name
+        for name, (module, _) in PATCHES.items()
+        if getattr(sys.modules.get(f"metaworld_mjx.{module}"), "_applied", False)
+    )
+
+
 def mjx_rate(task: str, n_envs: int, steps: int, repeats: int, seed: int) -> dict:
     import jax
     import jax.numpy as jnp
@@ -209,6 +252,7 @@ def mjx_rate(task: str, n_envs: int, steps: int, repeats: int, seed: int) -> dic
         seconds.append(time.perf_counter() - start)
     return {
         "side": LABELS["mjx"],
+        "patches": patches_held(),
         "naconmax": naconmax,
         "compile_seconds": round(compile_seconds, 1),
         "warmup_seconds": round(warmup_seconds, 2),
@@ -270,8 +314,16 @@ def main() -> None:
     parser.add_argument("--side", choices=SIDES, nargs="+", default=["mjx"])
     parser.add_argument("--out", default="speed.jsonl")
     parser.add_argument("--resume", action="store_true", help="skip rows --out holds")
+    parser.add_argument(
+        "--without", nargs="+", choices=PATCHES, default=[], help="patches kept off"
+    )
     arguments = parser.parse_args()
     whole_episodes(arguments.steps)
+    if arguments.without and arguments.side != ["mjx"]:
+        parser.error("--without is metaworld-mjx's: --side mjx alone")
+    without = ",".join(sorted(arguments.without))
+    if without:
+        withhold(arguments.without)
     cores = cpu()["cores"]
     done = measured(arguments.out) if arguments.resume else set()
     where = provenance()
@@ -284,7 +336,7 @@ def main() -> None:
                     continue
                 timing = (task, n_envs, arguments.steps, arguments.repeats)
                 fields = dict(zip(ROW, (where["commit"], LABELS[side], *timing)))
-                fields.update(seed=arguments.seed)
+                fields.update(seed=arguments.seed, without=without)
                 if row_key(fields) in done:
                     print(f"{task} {side} {n_envs} envs: in {arguments.out} already")
                     continue
@@ -299,7 +351,8 @@ def main() -> None:
                 print(
                     f"{task:24} {row['side']:20} {n_envs:6} envs {rate:12,.0f} steps/s"
                     f" (compile {row['compile_seconds']} s, {row['cores_used']} cores"
-                    f" busy) on {row['device_kind']}",
+                    f" busy) on {row['device_kind']}"
+                    + (f", without {without}" if without else ""),
                     flush=True,
                 )
 
