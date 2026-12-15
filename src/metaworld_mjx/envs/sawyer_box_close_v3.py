@@ -29,8 +29,9 @@ class SawyerBoxCloseEnvV3(SawyerXYZEnv):
         # the box tilts the lid in every reset (its quaternion by over 1e-3
         # in 22 of 64, C MuJoCo) and knocks it over in 3 (0.18), and
         # _set_obj_xyz puts back only the lid's position. Settled once, the
-        # port's lid started untilted: first observation 1.6e-3 off (median),
-        # 0.18 at most; settled as Meta-World does, 9.2e-4 and 9.4e-3.
+        # port's lid started untilted: first observation 1.2e-3 off (median
+        # over those 22), 0.18 at most; settled as Meta-World does, 1.3e-4
+        # and 4.5e-3.
         return True
 
     @property
@@ -80,13 +81,15 @@ class SawyerBoxCloseEnvV3(SawyerXYZEnv):
         body_pos = model.body_pos.at[self._boxbody_body_id].set(box_pos)
         site_pos = model.site_pos.at[self._goal_site_id].set(reset_state["goal_pos"])
         model = model.replace(body_pos=body_pos, site_pos=site_pos)
-        data = set_free_joint_xyz(
-            data, self._obj_qposadr, self._obj_qveladr, reset_state["obj_init_pos"], ndim=3
-        )
         return model, data
 
     def finalize_reset(self, model, data, reset_state):
+        # Meta-World steps with the box moved, then places the lid
+        # (sawyer_box_close_v3.py:124-126), which so starts at rest.
         data = mjx_env.step(model, data, jnp.array([-1.0, 1.0]), self.n_substeps)
+        data = set_free_joint_xyz(
+            data, self._obj_qposadr, self._obj_qveladr, reset_state["obj_init_pos"], ndim=3
+        )
         return model, data, reset_state
 
     @staticmethod

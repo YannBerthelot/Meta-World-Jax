@@ -61,12 +61,27 @@ def test_box_close_lid_starts_where_metaworlds_box_tilts_it():
     """The box, moved under the lid back at its model pose, tilts the lid in
     every reset and knocks it over in some (C, 64 draws: quaternion moved
     by over 1e-3 in 22, by 0.18 in 3); _set_obj_xyz restores only the lid's
-    position. Settled once, the port's lid starts untilted: median gap 2.0e-3,
-    0.18 on the knocked ones. Settled as Meta-World does: median 1.3e-6; the
-    knocked lids up to 9.4e-3 (a deep overlap in float32)."""
+    position. Settled once, the port's lid starts untilted: median gap 1.2e-3,
+    0.18 on the knocked ones. Settled as Meta-World does: median 5.8e-7; the
+    knocked lids up to 4.5e-3 (a deep overlap in float32)."""
     vecs, obs, once = _resets("box-close-v3", LID_QUAT, 1e-3)
     knocked = np.max(np.abs(once[:, LID_QUAT] - obs[:, LID_QUAT]), axis=1) > 0.05
     assert knocked.any()
     port = _port_obs("box-close-v3", vecs)
     gap = np.max(np.abs(port[:, LID_QUAT] - obs[:, LID_QUAT]), axis=1)
     assert np.median(gap) < 1e-4 and gap.max() < 2e-2, gap
+
+
+def test_box_close_lid_starts_at_rest_where_it_is_placed():
+    """Meta-World's box-close reset_model steps with the box moved, then
+    places the lid (sawyer_box_close_v3.py:124-126; _set_obj_xyz sets
+    qpos[9:12] and zeroes qvel[9:15]), so the episode starts with the lid at
+    rest at (x, y) of the reset vector and z = 0.02. Bug caught: placing the
+    lid before the steps, which started it moving: up to 3.5e-3 away."""
+    env = metaworld_env("box-close-v3", 0)
+    vecs = np.stack([benchmark_reset(env)[0] for _ in range(8)])
+    keys = jax.random.split(jax.random.key(0), len(vecs))
+    state = jax.jit(jax.vmap(port_env("box-close-v3").reset))(keys, jnp.asarray(vecs))
+    placed = np.column_stack([vecs[:, :2], np.full(len(vecs), 0.02)])
+    np.testing.assert_allclose(state.data.qpos[:, 9:12], placed, atol=1e-6)
+    np.testing.assert_array_equal(state.data.qvel[:, 9:15], 0.0)
