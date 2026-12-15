@@ -60,10 +60,13 @@ def test_package_model_is_metaworlds_but_for_the_documented_changes():
     assert port.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_NATIVECCD
 
 
-def contacts(*listed):
-    """A stand-in for MjData's contacts: (geom pair, position) per contact."""
+def contacts(*listed, excluded=()):
+    """A stand-in for MjData's contacts: (geom pair, position) per contact,
+    and the indices C excludes (in a gap: no constraint rows)."""
+    exclude = np.array([int(i in excluded) for i in range(len(listed))])
     return types.SimpleNamespace(ncon=len(listed), contact=types.SimpleNamespace(
-        geom=np.array([g for g, _ in listed]), pos=np.array([p for _, p in listed], float)))
+        geom=np.array([g for g, _ in listed]), pos=np.array([p for _, p in listed], float),
+        exclude=exclude))
 
 
 def test_contacts_match_by_pair_and_position_not_by_index():
@@ -76,14 +79,34 @@ def test_contacts_match_by_pair_and_position_not_by_index():
     assert match_contacts(ref, contacts(((2, 1), b))) == ({1: 0}, {(1, 2): (2, 1), (3, 4): (1, 0)})
 
 
-@pytest.fixture(scope="module")
-def push_departures():
+def test_contacts_c_excludes_are_not_departures():
+    """Catches counting C's excluded contacts (a puck at exactly zero depth on
+    plate-slide's table: listed, but no rows), which Warp never writes."""
+    a, b = (0.0, 0.0, 0.0), (0.04, 0.0, 0.0)
+    ref = contacts(((1, 2), a), ((1, 2), b), excluded=(1,))
+    assert match_contacts(ref, contacts(((1, 2), a))) == ({0: 0}, {})
+
+
+def departures(task, steps, every):
     W = warp_modules("cpu")
-    model, samples = next(metaworld_states("push-v3", 1, 100, 25, seed=0))
-    port = port_model(model, ENV_CLS_MAP["push-v3"].xml_path.fget(None))
+    model, samples = next(metaworld_states(task, 1, steps, every, seed=0))
+    port = port_model(model, ENV_CLS_MAP[task].xml_path.fget(None))
     models = {"metaworld": c_model(model), "same-model": c_model(port)}
     rng = np.random.default_rng(0)
     return [stage_diff(models, W, port, W.io.put_model(port), s["state"], rng) for s in samples]
+
+
+@pytest.fixture(scope="module")
+def push_departures():
+    return departures("push-v3", 100, 25)
+
+
+def test_warps_solver_reaches_cs_optimum_from_cs_rows():
+    """Catches a mis-numbered isolated input: dropping C's excluded contacts
+    without renumbering the rows' contact ids made Warp's solver read another
+    contact's friction on plate-slide-v3 (Newton's objective 7e6 above C's)."""
+    for found in departures("plate-slide-v3", 200, 10):
+        assert not [d for d in found["isolated"] if d and d["stage"] == "solver"]
 
 
 def test_stages_without_contacts_agree_given_cs_inputs(push_departures):

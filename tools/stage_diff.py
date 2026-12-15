@@ -71,6 +71,11 @@ RELATIVE = 1e-5
 # tolerance, 100 roundings at 1 m) and 1e-4 in the unit normal.
 CONTACT_ABSOLUTE = {"contact.pos": 1e-5, "contact.dist": 1e-5, "contact.normal": 1e-4}
 CONTACT_PARAMS = ("includemargin", "friction", "solref", "solimp", "dim")
+CONTACT_FIELDS = (
+    "H", "dim", "dist", "efc_address", "elem", "exclude", "flex", "frame", "friction",
+    "geom", "geom1", "geom2", "includemargin", "mu", "pos", "solimp", "solref",
+    "solreffriction", "vert",
+)
 CONTACT_TYPES = (
     mujoco.mjtConstraint.mjCNSTR_CONTACT_FRICTIONLESS,
     mujoco.mjtConstraint.mjCNSTR_CONTACT_PYRAMIDAL,
@@ -101,10 +106,21 @@ class Stage:
     prepare: Callable | None = None
 
 
-def _make_constraint(W, m, d):
-    W.constraint.make_constraint(m, d)
+def _islands(W, m, d):
     if m.ntree > 1 and not (m.opt.disableflags & W.types.DisableBit.ISLAND):
         W.island.island(m, d)
+
+
+def _make_constraint(W, m, d):
+    W.constraint.make_constraint(m, d)
+    _islands(W, m, d)
+
+
+def _before_solver(W, m, d):
+    """Warp's islands and factorisation, as its pipeline has them before its
+    solver (put_data copies C's island count and LDL diagonal instead)."""
+    _islands(W, m, d)
+    W.forward.fwd_acceleration(m, d, factorize=True)
 
 
 def _warp_calls(*names):
@@ -146,7 +162,8 @@ STAGES = (
           ("qfrc_smooth", "qacc_smooth")),
     # The solver by Newton's objective at its qacc (_inertial). Not row by row:
     # C's solver per island copies efc_force back but leaves efc_state stale.
-    Stage("solver", (mujoco.mj_fwdConstraint,), _warp_calls("solver.solve"), ("qacc",)),
+    Stage("solver", (mujoco.mj_fwdConstraint,), _warp_calls("solver.solve"), ("qacc",),
+          prepare=_before_solver),
     # Warp's Euler step solves (M + h D) qacc' = M qacc with M qacc from its
     # solver's workspace (efc.Ma), as C's mj_Euler with mj_mulM.
     Stage("integrate", (mujoco.mj_Euler,), _warp_calls("forward.euler"), ("qpos", "qvel"),
@@ -208,10 +225,29 @@ def _pair_name(model, pair) -> str:
 # -- matching -----------------------------------------------------------------
 
 def _pairs(d) -> dict[tuple[int, int], list[int]]:
+    """Active contacts by geom pair. C also lists contacts it excludes
+    (contact.exclude: in a gap, between fused or fixed bodies), with no rows;
+    Warp writes active contacts only."""
     out = collections.defaultdict(list)
     for i in range(d.ncon):
-        out[tuple(sorted(int(g) for g in d.contact.geom[i]))].append(i)
+        if d.contact.exclude[i] == 0:
+            out[tuple(sorted(int(g) for g in d.contact.geom[i]))].append(i)
     return out
+
+
+def _drop_excluded(d) -> None:
+    """Keeps only C's active contacts in ``d``, as Warp would hold them, and
+    renumbers the contact rows' efc_id (Warp's solver reads each row's
+    contact, for its friction, through it)."""
+    keep = np.flatnonzero(d.contact.exclude[: d.ncon] == 0)
+    for field in CONTACT_FIELDS:
+        values = getattr(d.contact, field)
+        values[: keep.size] = values[keep]
+    renumber = np.full(d.ncon, -1)
+    renumber[keep] = np.arange(keep.size)
+    rows = np.isin(d.efc_type[: d.nefc], CONTACT_TYPES)
+    d.efc_id[: d.nefc][rows] = renumber[d.efc_id[: d.nefc][rows]]
+    d.ncon = keep.size
 
 
 def match_contacts(ref, other):
@@ -520,13 +556,16 @@ def stage_diff(models, W, port, warp_model, state, rng, naconmax=2000, njmax=100
                 call(model, d_moved)
         stage.warp(W, warp_model, warp)
         W.io.get_data_into(chained, port, warp)
+        chained.contact.exclude[: chained.ncon] = 0  # not written by get_data_into
         for name, (model, d, d_moved) in runs.items():
             out[name].append(judge(stage, model, d, chained, d_moved))
+        _drop_excluded(before)
         alone = W.io.put_data(port, before, naconmax=naconmax, njmax=njmax)
         if stage.prepare:
             stage.prepare(W, warp_model, alone)
         stage.warp(W, warp_model, alone)
         W.io.get_data_into(isolated, port, alone)
+        isolated.contact.exclude[: isolated.ncon] = 0
         model, d, d_moved = runs["same-model"]
         out["isolated"].append(judge(stage, model, d, isolated, d_moved))
     return out
