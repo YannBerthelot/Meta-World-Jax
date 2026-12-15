@@ -13,7 +13,13 @@ import numpy as np
 import pytest
 from metaworld.env_dict import ALL_V3_ENVIRONMENTS
 
-from model_diff import c_fields, compare, diff_task, metaworld_models
+from model_diff import (
+    c_fields,
+    compare,
+    diff_task,
+    metaworld_models,
+    site_note,
+)
 
 TASK = "pick-place-v3"
 
@@ -83,6 +89,19 @@ def test_a_physics_field_the_port_drops_is_reported(reference):
     del port["dof_damping"], port["vis.global_.fovy"]
     classes = {d["field"]: d["class"] for d in compare(fields, port, model, {}, False)}
     assert classes == {"dof_damping": "undocumented", "vis.global_.fovy": "absent"}
+
+
+def test_only_sites_c_ignores_are_documented_as_rendering_only(reference):
+    """A goal site moved on a site C reads (a body-offset site) shifts what
+    users and renders see and must stay undocumented; only a same-frame site,
+    whose site_pos C never reads, is excused."""
+    model, _ = reference
+    frame = {model.site(i).name: int(model.site_sameframe[i]) for i in range(model.nsite)}
+    excused = next(n for n, f in frame.items() if f in (1, 2))
+    read = next(n for n, f in frame.items() if f not in (1, 2))
+    assert site_note(TASK, model, [excused]) is not None
+    assert site_note(TASK, model, [read]) is None
+    assert site_note(TASK, model, [excused, read]) is None
 
 
 def _assert_only_documented(task: str, resets: int) -> None:

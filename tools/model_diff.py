@@ -49,7 +49,7 @@ RTOL = 2.0**-23
 ATOL_RESET = 1e-6
 NATIVECCD = int(mujoco.mjtDisableBit.mjDSBL_NATIVECCD)
 #: Added by mjx.put_model for Warp, which has no constraint islands; C MuJoCo
-#: solves each island on its own (engine_solver.c, mj_solve).
+#: solves each island on its own (engine_forward.c, mj_fwdConstraint / solveIslandTask).
 ISLAND = int(mujoco.mjtDisableBit.mjDSBL_ISLAND)
 #: The port's documented changes to Meta-World's model (docs/differences.md):
 #: field -> (the port's value, or for flags the bits it may add; where).
@@ -61,6 +61,15 @@ DOCUMENTED = {
         NATIVECCD | ISLAND,
         "Contacts: native CCD off; Solver: no islands",
     ),
+}
+#: Goal-marker sites the port places differently from Meta-World (it moves the
+#: marker of the other goal away, Meta-World leaves it where the XML puts it).
+#: Nothing reads them but a renderer (docs/differences.md, Rendering only).
+RENDERING_ONLY_SITES = {
+    "door-lock-v3": {"goal_lock", "goal_unlock"},
+    "door-unlock-v3": {"goal_lock", "goal_unlock"},
+    "faucet-open-v3": {"goal_open", "goal_close"},
+    "faucet-close-v3": {"goal_open", "goal_close"},
 }
 #: C fields the mjx.Model does not carry that are non-zero in Meta-World's
 #: models (by prefix), and why MuJoCo Warp's physics does without them. An
@@ -178,6 +187,11 @@ def mjx_fields(model, reference: dict) -> tuple[dict[str, np.ndarray], list[str]
     for prefix, obj in groups:
         for field in dataclasses.fields(obj):
             name = prefix + field.name
+            if name in flat or name in unmatched:
+                # The public field wins: Warp's _impl layout of M_colind and
+                # the like is not C's and must not overwrite it.
+                unmatched.append(f"{name} (_impl)")
+                continue
             if field.name in ("_impl", "_sizes", "opt", "stat"):
                 continue
             array = _as_array(getattr(obj, field.name))
@@ -341,14 +355,39 @@ def metaworld_models(task: str, resets: int, seed: int):
 
 
 def with_documented_changes(model: mujoco.MjModel, config) -> mujoco.MjModel:
-    """Meta-World's model with docs/differences.md's changes, made here from
-    the documentation rather than by the port's loader."""
+    """Meta-World's model with the changes docs/differences.md lists for the
+    C model (zero margins, the config's solver iterations, native CCD off),
+    made here rather than by the port's loader. mjDSBL_ISLAND is not set: it
+    is added later, by ``mjx.put_model``."""
     model = copy.copy(model)
     model.geom_margin[:] = 0.0
     model.opt.iterations = config.solver_iterations
     model.opt.ls_iterations = config.ls_iterations
     model.opt.disableflags |= NATIVECCD
     return model
+
+
+def ignored_sites(task: str, model: mujoco.MjModel) -> np.ndarray:
+    """(nsite, 1) mask of the sites whose ``site_pos`` differences change no
+    physics, reward or observation: the rendering-only markers, and sites
+    compiled in their body's frame, whose ``site_pos`` C MuJoCo never reads."""
+    names = RENDERING_ONLY_SITES.get(task, set())
+    return np.array(
+        [
+            model.site(i).name in names or int(model.site_sameframe[i]) in (1, 2)
+            for i in range(model.nsite)
+        ]
+    )[:, None]
+
+
+def site_note(task: str, model: mujoco.MjModel, names: list) -> str | None:
+    """Why a ``site_pos`` difference on these sites is documented, if it is."""
+    if not names:
+        return None
+    ignored = ignored_sites(task, model)[:, 0]
+    if not all(ignored[model.site(n).id] for n in names):
+        return None
+    return "Rendering only (docs/differences.md): markers, or same-frame sites C ignores"
 
 
 def diff_task(task: str, resets: int, seed: int) -> list[dict]:
@@ -373,9 +412,10 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
         for field, mask in moved_mw.items():
             moved[field] = moved.get(field, np.zeros_like(mask)) | mask
         # The float32 placement error on what either reset moved.
+        ignored = ignored_sites(task, model)
         reset_gap = max(
             (
-                float(np.abs(reference[f] - episode[f])[m].max())
+                float(np.abs(reference[f] - episode[f])[m & ~(ignored if f == "site_pos" else False)].max(initial=0.0))
                 for f, m in moved.items()
                 if f in episode
             ),
@@ -392,6 +432,14 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
             # Fields Warp does not carry are listed by name, and with the names of
             # Warp's own fields only on a task's first reset: the model's layout
             # does not change with the reset vector.
+            if name == "loaded" and i > 0:
+                continue  # the loaded model does not change with the reset
+            for d in found:
+                names = d.get("names", [])
+                if d["field"] == "site_pos" and d["class"] == "undocumented":
+                    why = site_note(task, model, names)
+                    if why:
+                        d["class"], d["note"] = "documented", why
             absent = [d for d in found if d["class"] == "absent"]
             first = i == 0
             differences = [d for d in found if d["class"] != "absent"]
