@@ -34,7 +34,11 @@ def load_mj_model(
     ls_iterations: int = 6,
     zero_geom_margins: bool = False,
 ) -> mujoco.MjModel:
-    """Load and patch a MuJoCo model for MJX-Warp compatibility."""
+    """Load a MuJoCo model with this package's settings: native CCD off and
+    the solver's iterations. Meta-World's 1 mm gripper margins are kept unless
+    zero_geom_margins; MuJoCo Warp takes them only once warp_margins is
+    applied (SawyerXYZEnv applies it, and zeroes them where it cannot), and
+    put_model refuses them otherwise."""
     model = mujoco.MjModel.from_xml_path(xml_path)
     if timestep is not None:
         model.opt.timestep = timestep

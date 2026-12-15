@@ -35,7 +35,9 @@ from same_policy import _commit, _environment
 TASK = "push-v3"
 SETTINGS = {
     "metaworld": (),
-    "port_settings": ("port",),
+    # Named for what they hold: rows written before warp_margins call the
+    # zeroed-margins arm "port_settings" (docs/data/held-grip.jsonl).
+    "port_settings_margins_kept": ("port",),
     "port_settings_zeroed_margins": ("port", "zeroed_margins"),
     "port_settings_no_multiccd": ("port", "no_multiccd"),
     "metaworld_no_multiccd": ("no_multiccd",),
