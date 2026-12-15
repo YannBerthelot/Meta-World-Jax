@@ -10,10 +10,6 @@ from __future__ import annotations
 
 def apply_warp_patches() -> dict[str, bool]:
     """Applies this package's patches to MuJoCo Warp, before Warp builds the
-    kernels they change (docs/differences.md): C MuJoCo's box-box contacts.
-    Returns whether each holds."""
-    from metaworld_mjx.warp_boxbox import patch_warp_box_box
-
-    return {
-        "box_box": patch_warp_box_box(),
-    }
+    kernels they change (docs/differences.md). Returns whether each holds;
+    none on MuJoCo 4.1, whose Warp follows C where the 3.10 patches did."""
+    return {}
