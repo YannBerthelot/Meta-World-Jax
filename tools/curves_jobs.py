@@ -8,7 +8,9 @@ MUJOCO_LOG.TXT to the working directory), checks first with git -C that the
 clone is still at that commit and unchanged, and refuses to run otherwise. The Meta-World side
 runs on the CPU (gpu = "none", JAX_PLATFORMS=cpu, single-threaded XLA); the
 metaworld-mjx side on any GPU. Both resume (checkpoint = true: run again,
-tools/curves.py goes on from its last chunk).
+tools/curves.py goes on from its last chunk). The resume is checked on the
+CPU only (tools/split_check.sh); on the GPU it is unchecked: a resumed
+metaworld-mjx run may differ from one never interrupted.
 
 Seeds come in two stages. Stage 1 (--seeds K): seeds 0 to K-1 of each task,
 which measure the spread of the final return at the horizon. Stage 2
