@@ -28,6 +28,15 @@ class SawyerHandlePullEnvV3(SawyerXYZEnv):
         self._art_qposadr = 9
         self._art_qveladr = 9
 
+    def _uses_metaworld_double_reset(self) -> bool:
+        # The gripper rests on the handle while the hand settles, and
+        # Meta-World's second reset_model settles it with the box where the
+        # first put it. Settled with the box at the model's default, the first
+        # observation's hand was up to 5.3e-3 off, along x. (The side tasks
+        # settle the same way in Meta-World, but there the box moves the
+        # hand by 1e-5 only.)
+        return True
+
     @property
     def xml_path(self):
         return sawyer_xml_path("handle_press")
