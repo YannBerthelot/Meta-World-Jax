@@ -56,6 +56,20 @@ def _deterministic(model: mjx.Model) -> mjx.Model:
     return model.replace(opt=model.opt.replace(_impl=impl))
 
 
+def _quiet_solver_iterations(model: mjx.Model) -> mjx.Model:
+    """``model`` without MuJoCo Warp's print when the solver stops at its
+    iteration limit. The port runs 6 iterations on purpose
+    (SawyerXYZConfig.solver_iterations), so Warp 4.1 would print it on most
+    steps; its other overflow warnings (contacts, constraints, CCD) stay on."""
+    from mujoco.mjx.third_party.mujoco_warp._src.types import OverflowType
+
+    if not hasattr(model.opt._impl, "warn_overflow"):  # not MuJoCo Warp
+        return model
+    warn = model.opt._impl.warn_overflow & ~int(OverflowType.ITERATIONS)
+    impl = model.opt._impl.replace(warn_overflow=warn)
+    return model.replace(opt=model.opt.replace(_impl=impl))
+
+
 class SawyerXYZEnv(abc.ABC):
     """JAX-compatible base class for Sawyer XYZ MetaWorld environments."""
 
@@ -77,6 +91,7 @@ class SawyerXYZEnv(abc.ABC):
         )
         self._reset_mocap_welds(self._mj_model)
         self._mjx_model = mjx.put_model(self._mj_model, impl=self.config.impl)
+        self._mjx_model = _quiet_solver_iterations(self._mjx_model)
         if self.config.deterministic:
             self._mjx_model = _deterministic(self._mjx_model)
         self._static_geoms = mjx_env.StaticGeoms(self._mj_model)
