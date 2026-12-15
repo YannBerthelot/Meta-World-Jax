@@ -28,6 +28,15 @@ class SawyerDoorUnlockEnvV3(SawyerXYZEnv):
     _UNLOCK_ANGLE = jnp.float32(1.5708)
     _SHOULDER_OFFSET = as_f32([0.0, 0.055, 0.07])
 
+    def _uses_metaworld_double_reset(self) -> bool:
+        # Meta-World's reset runs reset_model, mj_resetData, reset_model
+        # (sawyer_xyz_env.py:677-678); the second hand reset
+        # (sawyer_door_unlock_v3.py:114) settles with the door where the first
+        # call moved it, and a door drawn near y = 0.80 stops the hand on its
+        # lock. Settled with the door at the model's default, init_tcp was up
+        # to 2.6 cm off in a quarter of resets (C MuJoCo, 64 draws).
+        return True
+
     def __init__(self, config: SawyerXYZConfig | None = None):
         super().__init__(config)
         self._door_body_id = mjx_env.body_id(self._mj_model, "door")

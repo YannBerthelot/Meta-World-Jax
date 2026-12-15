@@ -35,13 +35,14 @@ CONFIGS = {
     # make()'s defaults: what a user trains with.
     "default": {},
     # Meta-World's own solver settings (Newton, 50 iterations, 50 line-search
-    # iterations, from the model files). The gripper pads' 1 mm contact
-    # margins stay zeroed: MuJoCo Warp refuses a margin on a pair that takes
-    # multi-point contacts, which Meta-World's models leave on.
+    # iterations, from the model files).
     "metaworld": {
         "solver_iterations": 50,
         "ls_iterations": 50,
     },
+    # make()'s defaults with the gripper's 1 mm contact margins zeroed, as
+    # metaworld-mjx had them before warp_margins: the A/B of that change.
+    "zeroed_margins": {"zero_geom_margins": True},
 }
 
 
@@ -81,10 +82,11 @@ def _environment() -> dict:
 
 
 #: Contact slots per world when the tools vmap worlds. MuJoCo Warp gives all
-#: of them one buffer; the most any task's expert needs per world is in
-#: docs/checks.md (tools/warp_room.py), and mjx_env.step raises if a step
-#: runs out.
-CONTACTS_PER_WORLD = 64
+#: of them one buffer; mjx_env.step raises if a step runs out. With the
+#: multi-point search and the margins kept, the expert holds up to 64
+#: contacts in one world (button-press-v3; tools/warp_room.py): 96 is 1.5
+#: times that, as mt_benchmarks sizes its lanes.
+CONTACTS_PER_WORLD = 96
 
 
 def wilson(successes: int, n: int, z: float = 1.645) -> tuple[float, float]:
