@@ -14,13 +14,18 @@
 # are reach-v3 and drawer-open-v3, whose reset moves the drawer's body in the
 # model: Meta-World's side resumes it only through curves.py's ModelFields.
 #
-# Both sides run on the CPU and compare exactly. On bob's L40S metaworld-mjx
-# does not repeat itself run to run: with XLA's deterministic ops,
-# reach-v3's evaluations at 5,000 steps, before any update, gave 324.00797
-# and 324.00897 in two processes (tools/repeat.py measures the physics
-# alone). There no run equals another, so a resumed run cannot be told from
-# a broken resume; the checkpoint round trip it would test is the same code
-# on either device.
+# Both sides run on the CPU only. MuJoCo Warp on bob's L40S does not repeat
+# itself, even within one process: tools/repeat.py's rows at 4181be3
+# (docs/data/repeat-gpu-4181be3-{a,b,c}.jsonl, three processes, three repeats
+# each, c with XLA's deterministic ops) differ between repeats in every case,
+# push-v3 and reach-v3 with one world first at step 395 of 500 (up to 1.3 mm
+# of joint position), with 16 worlds from step 1 (up to 7 cm); on the CPU
+# (docs/data/repeat-cpu-4181be3-{a,b}.jsonl) every repeat and both processes
+# agree bitwise. In training, with XLA's deterministic ops, reach-v3's
+# evaluations at 5,000 steps, before any update, gave 324.00797 and 324.00897
+# in two processes. On the GPU no run equals another, so a resumed run cannot
+# be told from a broken resume: resuming on the GPU is not checked. The
+# checkpoint round trip it would test is the same code on either device.
 #
 #   PYTHON=.venv/bin/python tools/split_check.sh SIDE DIR [TASK...]
 set -u
