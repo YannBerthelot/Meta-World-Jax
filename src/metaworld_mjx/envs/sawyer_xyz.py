@@ -328,10 +328,14 @@ class SawyerXYZEnv(abc.ABC):
         )
         model = self._mjx_model
         if self._uses_metaworld_double_reset():
+            # mj_resetData between the two reset_model calls (gymnasium's
+            # mujoco_env.py:180) keeps the model's edits but returns the data
+            # to its defaults: qpos0, zero velocities, controls, warm start and
+            # time, the mocap at the model's pose. That is ``data`` as made.
+            reset_data = data
             data, _ = self._settle_hand(model, data)
-            model, data = self.apply_reset_state(model, data, reset_state)
-            data = self._static_geoms.refresh(model, data)
-            data = data.replace(qpos=self._init_qpos, qvel=self._init_qvel)
+            model, _ = self.apply_reset_state(model, data, reset_state)
+            data = self._static_geoms.refresh(model, reset_data)
             data, init_tcp = self._settle_hand(model, data)
         else:
             data, init_tcp = self._settle_hand(model, data)
