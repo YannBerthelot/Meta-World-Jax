@@ -61,6 +61,7 @@ import socket
 import subprocess
 import sys
 import time
+from functools import partial
 
 import gymnasium
 import numpy as np
@@ -182,7 +183,8 @@ def mjx_evaluation(agent, env, seeds: list[int], episodes: int):
     import jax
     import jax.numpy as jnp
 
-    @jax.jit
+    # index is static: agent.policy checks it against the seed count in Python.
+    @partial(jax.jit, static_argnames="index")
     def run(state, key, index, seed):
         task = env.for_seed(seed)
         reset, step = jax.vmap(task.reset), jax.vmap(task.step)
@@ -212,7 +214,8 @@ def mjx_evaluation(agent, env, seeds: list[int], episodes: int):
         not depend on the seeds it is packed with."""
         keys = [jax.random.fold_in(jax.random.PRNGKey(s), at) for s in seeds]
         played = [
-            run(state, k, i, jnp.int32(s)) for i, (s, k) in enumerate(zip(seeds, keys))
+            run(state, k, index=i, seed=jnp.int32(s))
+            for i, (s, k) in enumerate(zip(seeds, keys))
         ]
         return tuple(np.stack([np.asarray(p[j]) for p in played]) for j in (0, 1))
 
