@@ -253,17 +253,27 @@ class StaticGeoms:
     def refresh(self, model: mjx.Model, data: mjx.Data) -> mjx.Data:
         if self._geom_ids.size == 0:
             return data
+        # Full float32 products. At JAX's default precision a GPU multiplies
+        # these in TF32 (10-bit mantissa) once resets are vmapped: that put
+        # door-close-v3's safe 0.2 mm from where Meta-World has it, and the
+        # open door, which starts 1 mm into the safe, was pushed up to 20%
+        # harder or softer than in Meta-World.
+        highest = jax.lax.Precision.HIGHEST
         pos = jnp.zeros((self._nbody, 3), dtype=data.geom_xpos.dtype)
         quat = jnp.zeros((self._nbody, 4), dtype=data.geom_xpos.dtype).at[:, 0].set(1.0)
         for body, parent in zip(self._body_ids, self._parent_ids):
             parent_mat = _quat_to_mat(quat[parent])
-            pos = pos.at[body].set(pos[parent] + parent_mat @ model.body_pos[body])
+            offset = jnp.matmul(parent_mat, model.body_pos[body], precision=highest)
+            pos = pos.at[body].set(pos[parent] + offset)
             quat = quat.at[body].set(_quat_mul(quat[parent], model.body_quat[body]))
 
         geoms = jnp.asarray(self._geom_ids)
         body_quat = quat[self._geom_body_ids]
         geom_xpos = pos[self._geom_body_ids] + jnp.einsum(
-            "gij,gj->gi", _quat_to_mat(body_quat), model.geom_pos[geoms]
+            "gij,gj->gi",
+            _quat_to_mat(body_quat),
+            model.geom_pos[geoms],
+            precision=highest,
         )
         geom_xmat = _quat_to_mat(_quat_mul(body_quat, model.geom_quat[geoms]))
         return data.replace(
