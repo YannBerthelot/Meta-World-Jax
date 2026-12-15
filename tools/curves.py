@@ -43,6 +43,8 @@ import time
 
 import numpy as np
 
+from checkout import committed
+
 SIDES = ("metaworld", "metaworld-mjx")
 EPISODE_STEPS = 500  # Meta-World's max_path_length, where its TimeLimit truncates
 
@@ -167,8 +169,9 @@ def mjx_evaluation(agent, env, seed: int, episodes: int):
 
 
 def commit(module) -> str:
-    """The git commit module was loaded from, "-dirty" if its tracked files
-    changed since; its version outside a git checkout."""
+    """The git commit module (Ajax) was loaded from, "-dirty" if its tracked
+    files changed since; its version outside a git checkout. This
+    checkout's own commit is checkout.committed's."""
     folder = pathlib.Path(module.__file__).resolve().parent
 
     def git(*arguments: str) -> subprocess.CompletedProcess:
@@ -182,14 +185,13 @@ def commit(module) -> str:
     return head.stdout.strip() + ("-dirty" if dirty else "")
 
 
-def provenance() -> dict:
-    """Where a chunk ran: host, device, commits and versions."""
+def provenance(metaworld_mjx: str) -> dict:
+    """Where a chunk ran: host, device, commits (metaworld_mjx's, taken at the
+    run's start) and versions."""
     from importlib.metadata import version
 
     import ajax
     import jax
-
-    import metaworld_mjx
 
     device = jax.devices()[0]
     cpuinfo = pathlib.Path("/proc/cpuinfo")
@@ -199,7 +201,7 @@ def provenance() -> dict:
         "host": socket.gethostname(),
         "device": f"{device.platform}:{device.device_kind}",
         "cpu": names[0] if names else "",
-        "metaworld_mjx": commit(metaworld_mjx),
+        "metaworld_mjx": metaworld_mjx,
         "ajax": commit(ajax),
         "versions": {
             p: version(p)
@@ -225,6 +227,7 @@ def train(args: argparse.Namespace) -> int:
 
     if args.steps % args.eval_every or args.chunk % args.eval_every:
         sys.exit("--steps and --chunk must be whole --eval-every intervals")
+    head = committed()  # at the start: a refusal costs no training
     run = (args.side, args.task, args.seed)
     out = pathlib.Path(args.out)
     finished = [json.loads(line) for line in out.open()] if out.exists() else []
@@ -295,7 +298,7 @@ def train(args: argparse.Namespace) -> int:
         for path in folder.glob("step-*.pkl*"):
             if path != checkpoint(end):
                 path.unlink()
-        record.update(wall_s=time.time() - began, **peak_memory(), **provenance())
+        record.update(wall_s=time.time() - began, **peak_memory(), **provenance(head))
         with log.open("a") as file:
             file.write(json.dumps(record) + "\n")
         records.append(record)

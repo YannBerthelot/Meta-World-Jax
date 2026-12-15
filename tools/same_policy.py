@@ -31,6 +31,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from checkout import committed
+
 CONFIGS = {
     # make()'s defaults: what a user trains with.
     "default": {},
@@ -44,21 +46,6 @@ CONFIGS = {
     # metaworld-mjx had them before warp_margins: the A/B of that change.
     "zeroed_margins": {"zero_geom_margins": True},
 }
-
-
-def _commit() -> str:
-    """The checked-out commit, recorded with each result (``dirty`` if edited)."""
-    import subprocess
-
-    try:
-        rev = subprocess.run(
-            ["git", "describe", "--always", "--dirty"],
-            capture_output=True, text=True, check=True,
-            cwd=__file__.rsplit("/", 2)[0],
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        rev = "unknown"
-    return rev
 
 
 def _environment() -> dict:
@@ -193,6 +180,7 @@ def main() -> None:
     )
     parser.add_argument("--out", help="append one JSON line per comparison")
     arguments = parser.parse_args()
+    commit = committed()  # before the run: a refusal costs nothing
 
     start = time.time()
     reference = metaworld_side(
@@ -224,7 +212,7 @@ def main() -> None:
         row = {
             "task": arguments.task,
             "config": name,
-            "commit": _commit(),
+            "commit": commit,
             **_environment(),
             "steps": arguments.steps,
             "seed": arguments.seed,

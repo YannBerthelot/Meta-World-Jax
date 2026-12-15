@@ -25,6 +25,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from checkout import committed
 from same_policy import CONFIGS, _environment
 
 SLICES = {
@@ -33,21 +34,6 @@ SLICES = {
     "objects": slice(4, 18),
     "goal": slice(36, 39),
 }
-
-
-def _commit() -> str:
-    """The checked-out commit, recorded with each result (``dirty`` if edited)."""
-    import subprocess
-
-    try:
-        rev = subprocess.run(
-            ["git", "describe", "--always", "--dirty"],
-            capture_output=True, text=True, check=True,
-            cwd=__file__.rsplit("/", 2)[0],
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        rev = "unknown"
-    return rev
 
 
 def reference_states(task: str, episodes: int, steps: int, every: int, seed: int):
@@ -110,6 +96,7 @@ def main() -> None:
     )
     parser.add_argument("--out")
     arguments = parser.parse_args()
+    commit = committed()  # before the run: a refusal costs nothing
 
     from metaworld_mjx import make
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig
@@ -158,7 +145,7 @@ def main() -> None:
         summary = {
             "task": arguments.task,
             "config": name,
-            "commit": _commit(),
+            "commit": commit,
             **_environment(),
             "states": n,
             "reset_obs_gap_max": max(reset_gaps),

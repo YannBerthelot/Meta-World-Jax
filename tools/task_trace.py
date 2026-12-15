@@ -41,7 +41,8 @@ import jax.numpy as jnp
 import mujoco
 import numpy as np
 
-from same_policy import _commit, _environment
+from checkout import committed
+from same_policy import _environment
 
 FLAGS = ("success", "near_object", "grasp_success")
 TERMS = ("grasp_reward", "in_place_reward", "obj_to_target")
@@ -619,13 +620,14 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out")
     args = parser.parse_args()
+    commit = committed()  # before the run: a refusal costs nothing
     for task in args.task:
         row = trace_task(task, args.episodes, args.steps, args.every, args.grid, args.seed)
         if args.resets:
             row |= trace_resets(task, args.resets, args.seed)
         if args.draws:
             row |= trace_draws(task, args.draws, args.seed)
-        row |= {"commit": _commit(), **_environment(), "args": vars(args) | {"task": task}}
+        row |= {"commit": commit, **_environment(), "args": vars(args) | {"task": task}}
         print(json.dumps({k: row[k] for k in row if k not in ("disagreements", "unmatched_edges", "worst")}), flush=True)
         if args.out:
             with open(args.out, "a") as handle:

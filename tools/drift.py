@@ -35,7 +35,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from same_policy import CONFIGS, CONTACTS_PER_WORLD, _commit, _environment
+from checkout import committed
+from same_policy import CONFIGS, CONTACTS_PER_WORLD, _environment
 
 #: The parts of the observation compared, by index into its first 18 entries.
 PARTS = {
@@ -196,6 +197,7 @@ def main() -> None:
     parser.add_argument("--config", default="default", choices=sorted(CONFIGS))
     parser.add_argument("--out", help="append one JSON line per task and actions")
     arguments = parser.parse_args()
+    commit = committed()  # before the run: a refusal costs nothing
 
     from metaworld_mjx import make
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig
@@ -238,7 +240,7 @@ def main() -> None:
                 "task": task,
                 "actions": actions_from,
                 **run,
-                "commit": _commit(),
+                "commit": commit,
                 **_environment(),
                 "reset_obs_gap_max": reset_gap,
                 **summarise(

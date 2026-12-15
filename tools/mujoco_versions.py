@@ -26,7 +26,8 @@ import socket
 import time
 from importlib.metadata import version
 
-from same_policy import _commit, metaworld_side, newcombe
+from checkout import committed
+from same_policy import metaworld_side, newcombe
 
 
 def run(arguments: argparse.Namespace) -> None:
@@ -34,6 +35,7 @@ def run(arguments: argparse.Namespace) -> None:
     import mujoco
 
     tasks = arguments.task or list(env_dict.ALL_V3_ENVIRONMENTS)
+    commit = committed()  # before the run: a refusal costs nothing
     for task in tasks:
         start = time.time()
         summary = metaworld_side(
@@ -49,7 +51,7 @@ def run(arguments: argparse.Namespace) -> None:
             "metaworld_version": version("metaworld"),
             "python": platform.python_version(),
             "host": socket.gethostname(),
-            "commit": _commit(),
+            "commit": commit,
             "seconds": round(time.time() - start, 1),
         }
         print(
