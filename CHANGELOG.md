@@ -17,6 +17,22 @@ Results change against MTCWorldMJX on these tasks:
   the quaternion's sign is now SciPy's, as Meta-World observes.
 - stick-push-v3, stick-pull-v3: the observed stick orientation is the stick's
   (was a static geom's).
+- MT and ML benchmarks list their tasks in Meta-World's order
+  (`ALL_V3_ENVIRONMENTS`). Goals are drawn task by task in that order, so
+  `MT50(seed=s)` now gives each task other goals than before.
+- A done lane of an MT vector environment restarts on a task drawn at every
+  reset, autoresets included, uniformly with replacement, as Meta-World's
+  `RandomTaskSelectWrapper`; ML lanes keep their task, as its
+  `PseudoRandomTaskSelectWrapper`. A done lane used to go back to its own
+  episode's start.
+- sweep-into-v3: goals kept or refused against the fixed goal (0, 0.84), as
+  Meta-World's rejection loop does (29 of 100,000 draws changed).
+- `ML1(seed=None)`: the test goals are drawn with seed 1 and the train goals
+  with seed 0; both used to be the same 50 goals.
+
+New: vector environments return the observation that ended an episode in
+`info["final_obs"]`, the done lanes marked in `info["_final_obs"]`, as
+Gymnasium's vector environments do (SAME_STEP autoreset).
 
 A step that runs out of MuJoCo Warp's room for contacts (`naconmax`, one
 buffer for all the environments stepped at once) or constraint rows
