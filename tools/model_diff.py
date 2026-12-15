@@ -52,6 +52,11 @@ NATIVECCD = int(mujoco.mjtDisableBit.mjDSBL_NATIVECCD)
 #: Added by mjx.put_model for Warp, which has no constraint islands; C MuJoCo
 #: solves each island on its own (engine_forward.c, mj_fwdConstraint / solveIslandTask).
 ISLAND = int(mujoco.mjtDisableBit.mjDSBL_ISLAND)
+#: MuJoCo Warp's print when the solver stops at its iteration limit, which the
+#: port switches off (it runs 6 iterations on purpose); no physics reads it.
+from mujoco.mjx.third_party.mujoco_warp._src.types import OverflowType
+
+ITERATIONS_WARNING = int(OverflowType.ITERATIONS)
 #: The port's documented changes to Meta-World's model (docs/differences.md):
 #: field -> (the port's value, or for flags the bits it may add; where).
 DOCUMENTED = {
@@ -61,6 +66,8 @@ DOCUMENTED = {
         NATIVECCD | ISLAND,
         "Contacts: native CCD off; Solver: no islands",
     ),
+    # For this flag field, the bits the port may remove.
+    "opt.warn_overflow": (ITERATIONS_WARNING, "Solver: no iteration-limit print"),
 }
 #: Goal-marker sites the port places differently from Meta-World (it moves the
 #: marker of the other goal away, Meta-World leaves it where the XML puts it).
@@ -225,6 +232,9 @@ def _documented(field: str, reference: np.ndarray, port: np.ndarray) -> str | No
     if field == "opt.disableflags":
         added, removed = int(port) & ~int(reference), int(reference) & ~int(port)
         return where if not removed and not added & ~value else None
+    if field.startswith("opt.warn_overflow"):
+        added, removed = int(port) & ~int(reference), int(reference) & ~int(port)
+        return where if not added and not removed & ~value else None
     return where if np.all(port == value) else None
 
 
@@ -378,6 +388,37 @@ def with_documented_changes(model: mujoco.MjModel, config) -> mujoco.MjModel:
     return model
 
 
+#: What the port's contact exclusions change in the model: the exclusion
+#: itself, the names (each excluded geom's unnamed body takes its name), and
+#: the geom pairs MuJoCo Warp's put_model derives from the exclusions.
+EXCLUSION_FIELDS = ("nexclude", "exclude_", "name", "nnames", "nbuffer", "signature",
+                    "nxn_", "geom_pair_type_count")  # fmt: skip
+
+
+def exclusion_note(env, model: mujoco.MjModel) -> str | None:
+    """The port's documented exclusions (EXCLUDED_PAIRS), if its model holds
+    exactly them and differs from Meta-World's in names by only the bodies
+    they name; else None, and the differences stay undocumented."""
+    pairs = env.EXCLUDED_PAIRS
+    port = env.mj_model
+    if not pairs:
+        return None
+    expected, named = [], {}
+    for body, geom in pairs:
+        b1, b2 = model.body(body).id, int(model.geom_bodyid[model.geom(geom).id])
+        expected.append((min(b1, b2) << 16) + max(b1, b2))
+        named[b2] = model.body(b2).name or geom
+    if sorted(port.exclude_signature.tolist()) != sorted(expected):
+        return None
+    for obj, count in ((mujoco.mjtObj.mjOBJ_BODY, model.nbody), (mujoco.mjtObj.mjOBJ_GEOM, model.ngeom),
+                       (mujoco.mjtObj.mjOBJ_SITE, model.nsite), (mujoco.mjtObj.mjOBJ_JOINT, model.njnt)):  # fmt: skip
+        for i in range(count):
+            want = named.get(i, mujoco.mj_id2name(model, obj, i)) if obj == mujoco.mjtObj.mjOBJ_BODY else mujoco.mj_id2name(model, obj, i)
+            if mujoco.mj_id2name(port, obj, i) != want:
+                return None
+    return "Contacts: excluded flush pairs " + ", ".join(f"{a}/{b}" for a, b in pairs)
+
+
 def ignored_sites(task: str, model: mujoco.MjModel) -> np.ndarray:
     """(nsite, 1) mask of the sites whose ``site_pos`` differences change no
     physics, reward or observation: the rendering-only markers, and sites
@@ -445,12 +486,15 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
             # does not change with the reset vector.
             if name == "loaded" and i > 0:
                 continue  # the loaded model does not change with the reset
+            excluded = exclusion_note(env, model)
             for d in found:
                 names = d.get("names", [])
                 if d["field"] == "site_pos" and d["class"] == "undocumented":
                     why = site_note(task, model, names)
                     if why:
                         d["class"], d["note"] = "documented", why
+                if excluded and d["class"] == "undocumented" and d["field"].startswith(EXCLUSION_FIELDS):
+                    d["class"], d["note"] = "documented", excluded
             absent = [d for d in found if d["class"] == "absent"]
             first = i == 0
             differences = [d for d in found if d["class"] != "absent"]

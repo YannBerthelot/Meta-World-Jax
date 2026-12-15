@@ -39,10 +39,11 @@ the CPU, slowly.
   Warp (`warp_multiccd`, `warp_gjk`, `warp_boxbox`, `warp_margins`,
   `warp_weld`). MuJoCo Warp 4.1 does what each fixed upstream, checked by the
   patch's own test against C 4.1 without it, and they are deleted (below).
-  One patch remains, `warp_flush`: shallow overlaps of curved geoms, which
-  Warp 4.1's float32 GJK drops and C keeps. It rebuilds Warp's CCD kernel
-  builder from its source with anchored edits, is gated to MuJoCo 4.1,
-  fails an assertion rather than apply to code that does not match, and
+  Two patches remain on 4.1: `warp_flush`, shallow overlaps of curved geoms,
+  which Warp 4.1's float32 GJK drops and C keeps, and `warp_cylinder_edge`,
+  a cylinder's side edge placed as C places it. Each rebuilds Warp's code
+  from its source with anchored edits, is gated to MuJoCo 4.1, fails an
+  assertion rather than apply to code that does not match, and `warp_flush`
   stays off, with a warning, if Warp built a convex kernel before
   metaworld-mjx applied it (`warp_patches.apply_warp_patches()`). What each
   patch does and what it fixed is under "Fixed in this fork".
@@ -93,6 +94,27 @@ the CPU, slowly.
   (`mjx_env.step`, since d7b8877); `VectorEnv` sizes 96 slots a lane, 1.5 times
   the most one world held when measured (63, button-press-v3); the expert's
   most on the GPU is 61 (checks.md).
+- **The plate-slide puck's table contacts are excluded** (plate-slide-v3,
+  -back, -side, -back-side). The puck slides on two joints with its bottom
+  flush with the table top, so its four table contacts sit at distance
+  exactly 0, and with no joint along their normal they carry no force: C
+  MuJoCo 4.1 keeps them with zero force over the whole expert episode, C 3.10
+  drops them. MuJoCo Warp's float32 puts the puck 1.4e-8 m into the table, and
+  any overlap, 14 nm or 1 µm, turns the table's friction on (in C itself, the
+  expert's first 150 steps then end with the puck 4 cm short). The port
+  excludes the pair (`EXCLUDED_PAIRS`; the puck's unnamed body takes the name
+  `puck`). One step from Meta-World's states on plate-slide-v3: hand and puck
+  gaps 1.1e-3 and 1.9e-3 before, 2.5e-7 and 7.6e-8 after
+  (tests/test_flush_table_contacts.py). No other task has a contact at
+  distance exactly 0 along Meta-World's expert (200 steps, seed 0).
+- **Open: the button rubs its housing in C 4.1.** In the button-press tasks
+  C 4.1 finds the button's sides touching its housing at -1e-10 to -9e-9 m,
+  float64 rounding of a flush fit, and, with no joint along their normal,
+  those contacts carry up to 66 N of normal force and as much friction
+  (button-press-wall-v3, two episodes). C 3.10 found none. Float32 cannot
+  place overlaps that small (its rounding near 0.8 m is 6e-8 m), and Warp
+  has none. button-press-wall-v3's expert return is 11.6% higher on the port;
+  the other three button tasks agree (checks.md).
 - **Static geometry moved at reset.** MuJoCo Warp places geoms of bodies
   welded to the world once, when its data is made; tasks that move such a body
   at reset (a peg, a shelf, a goal wall) would collide where it was.
@@ -139,7 +161,10 @@ Meta-World's. At 256 episodes on 50 tasks the two settings give the same
 success verdicts (45 equivalent, 5 not shown, 0 different) and the same return
 verdicts but for one task on the edge of its margin (disassemble-v3, lower
 bound -5.006%); one step from Meta-World's states gives the same values (from
-its warm start, Newton converges well within 6 iterations).
+its warm start, Newton converges well within 6 iterations). Since 6 iterations
+is the intended limit, the port turns off MuJoCo Warp's warning that the solver
+reached it (`opt._impl.warn_overflow`, the ITERATIONS bit); its other overflow
+warnings stay on.
 
 ## Rendering only
 
@@ -341,6 +366,20 @@ at `973aff4` where it measures the same thing.
   button's against its housing, one a box, and not stick-push's thermos on
   the table); keeping them gave the button C's contacts but invented the
   thermos's (stick-push reset gap 1.6e-7 to 1.1e-3 m).
+- **A cylinder's side edge** (`warp_cylinder_edge`; MuJoCo 4.1 only). Where
+  a face meets a cylinder's side, C 4.1 clips the side line at the azimuth
+  of the face's normal (cylinderEdge) and Warp 4.1 through its float32
+  support vertex, which the EPA normal's tilt moves about 1 mm round the
+  side. On coffee-push's grasp near the mug's rim, C's line falls outside
+  the pad's face (one contact), Warp's inside (two), and the grasp held
+  where C's slips: expert return 4,436 against Meta-World's 2,478 (256
+  episodes). The patch gives Warp C's construction. Contact pairs that
+  differed this way: coffee-push's and peg-unplug-side's pads and claws,
+  stick-pull's claw, door-close's pad (contact pairs, checks.md). On 12
+  paired coffee-push episodes the three where Meta-World's grasp slips now
+  slip in the port (returns 532, 813, 603 against 486, 806, 597). Cap-down
+  cylinders go through the face-face path and do not change
+  (tests/test_warp_multiccd.py, tests/test_warp_cylinder_edge.py).
 - **Fixed geometry at TF32** (c5fc753). On an L40S, `StaticGeoms.refresh`'s
   two float32 products ran in TF32 inside a vmapped reset: fixed geoms up to
   0.24 mm from Meta-World's in 33 of 50 tasks; after, at most 9e-8 m.

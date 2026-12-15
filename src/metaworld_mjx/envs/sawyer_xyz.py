@@ -73,6 +73,9 @@ def _quiet_solver_iterations(model: mjx.Model) -> mjx.Model:
 class SawyerXYZEnv(abc.ABC):
     """JAX-compatible base class for Sawyer XYZ MetaWorld environments."""
 
+    #: (body, geom) pairs whose contacts the port excludes (docs/differences.md).
+    EXCLUDED_PAIRS: tuple[tuple[str, str], ...] = ()
+
     def __init__(self, config: SawyerXYZConfig | None = None):
         self.config = config or SawyerXYZConfig()
         if self.config.impl == "warp":
@@ -88,6 +91,7 @@ class SawyerXYZEnv(abc.ABC):
             solver_iterations=self.config.solver_iterations,
             ls_iterations=self.config.ls_iterations,
             zero_geom_margins=self.config.zero_geom_margins,
+            excluded_pairs=self.EXCLUDED_PAIRS,
         )
         self._reset_mocap_welds(self._mj_model)
         self._mjx_model = mjx.put_model(self._mj_model, impl=self.config.impl)
