@@ -31,8 +31,9 @@ one process per copy, so it takes at most as many copies as the process
 has physical cores (others are skipped, and say so).
 
 With --resume, a rerun after an interruption (a shared card's fault)
-measures only the rows --out does not hold yet for this commit; without it
-every row is measured again and appended.
+measures only the rows --out does not hold yet for this commit (ROW: the
+fields that make a row); without it every row is measured again and
+appended.
 
 Each row is one JSON line: the rate from the median of --repeats timed
 runs, the cores the side kept busy over them (cores_used: CPU seconds of
@@ -125,6 +126,11 @@ def whole_episodes(steps: int) -> int:
     return steps // EPISODE_STEPS
 
 
+def row_key(row: dict) -> tuple:
+    """What identifies a row for --resume: its ROW fields."""
+    return tuple(row.get(field) for field in ROW)
+
+
 def measured(out: str) -> set[tuple]:
     """The rows out holds (their ROW fields), for --resume."""
     try:
@@ -132,7 +138,7 @@ def measured(out: str) -> set[tuple]:
             lines = [json.loads(line) for line in rows if line.strip()]
     except FileNotFoundError:
         return set()
-    return {tuple(row.get(field) for field in ROW) for row in lines}
+    return {row_key(row) for row in lines}
 
 
 def provenance() -> dict:
@@ -277,8 +283,9 @@ def main() -> None:
                     print(f"{task} async {n_envs} envs: skipped, {cores} cores")
                     continue
                 timing = (task, n_envs, arguments.steps, arguments.repeats)
-                key = (where["commit"], LABELS[side], *timing, arguments.seed)
-                if key in done:
+                fields = dict(zip(ROW, (where["commit"], LABELS[side], *timing)))
+                fields.update(seed=arguments.seed)
+                if row_key(fields) in done:
                     print(f"{task} {side} {n_envs} envs: in {arguments.out} already")
                     continue
                 if side == "mjx":
@@ -286,16 +293,7 @@ def main() -> None:
                 else:
                     row = metaworld_rate(*timing, side, arguments.seed)
                 rate = n_envs * arguments.steps / statistics.median(row["seconds"])
-                row.update(
-                    task=task,
-                    n_envs=n_envs,
-                    steps=arguments.steps,
-                    repeats=arguments.repeats,
-                    seed=arguments.seed,
-                    steps_per_second=rate,
-                    **where,
-                    **device,
-                )
+                row |= {**where, **device, **fields, "steps_per_second": rate}
                 with open(arguments.out, "a") as out:
                     out.write(json.dumps(row) + "\n")
                 print(
