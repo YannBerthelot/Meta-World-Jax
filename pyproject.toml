@@ -37,7 +37,6 @@ Upstream = "https://pypi.org/project/MTCWorldMJX/0.4.0/"
 # Meta-World is the tests' oracle and the tools' reference, never a runtime
 # dependency. Pinned: the checks are against this exact release, its latest.
 dev = [
-    "metaworld-mjx[playground]",
     "metaworld==3.1.2; python_version >= '3.11'",  # 3.1.2 needs Python 3.11
     "gymnasium>=1.0",
     "scipy>=1.10",
@@ -46,6 +45,9 @@ dev = [
 ]
 # JAX on CUDA, for the checks on a GPU: uv sync --group cuda.
 cuda = ["jax[cuda12]"]
+# PlaygroundTask's tests and tools (mujoco_playground, brax and theirs), apart
+# from dev so that a dev install stays light: uv sync --group playground.
+playground = ["metaworld-mjx[playground]"]
 
 [tool.uv]
 # Meta-World 3.1.2 pins mujoco==3.3.0 on Python < 3.14 and allows

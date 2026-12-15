@@ -84,7 +84,9 @@ uv run python tools/same_policy.py --task pick-place-v3 --episodes 64
 ```
 
 Meta-World (pinned to 3.1.2) is the tests' oracle, never a runtime
-dependency. Without a GPU, `JAX_PLATFORMS=cpu` runs everything on MuJoCo
+dependency. `uv sync --group playground` adds PlaygroundTask's library
+(mujoco_playground, brax), for its tests and the tools that train or roll
+out through it. Without a GPU, `JAX_PLATFORMS=cpu` runs everything on MuJoCo
 Warp's CPU backend.
 
 ## Licence

@@ -1,10 +1,11 @@
 #!/bin/bash
 # The learning runs' own clone and venv, pinned: metaworld-mjx checked out at
-# COMMIT (detached) in DIR, its lock synced with the cuda group, plus Ajax
-# installed from git at AJAX (not editable: no later checkout reaches the
-# runs). gymnax, which Ajax needs, caps jax below 0.12 and gymnasium below
-# 1.4, so those two (and jax's CUDA plugin) leave the lock: the venv runs jax
-# 0.11.2 and gymnasium 1.3.0 where the lock has 0.12.1 and 1.4.0. Every
+# COMMIT (detached) in DIR, its lock synced with the cuda and playground
+# groups, plus Ajax installed from git at AJAX (not editable: no later
+# checkout reaches the runs). gymnax, which Ajax needs, caps jax below 0.12
+# and gymnasium below 1.4, so those two (and jax's CUDA plugin) leave the
+# lock: the venv runs jax 0.11.2 and gymnasium 1.3.0 where the lock has 0.12.1
+# and 1.4.0. Every
 # package that decides physics (mujoco, mujoco-mjx, warp-lang, metaworld,
 # numpy) stays at the lock's version, as a constraint. tools/curves.py records
 # the versions it ran on in every row. Run the venv's python directly: `uv run`
@@ -18,7 +19,7 @@ uv=${UV:-uv}
 git clone -q https://github.com/YannBerthelot/Meta-World-Jax.git "$dir"
 git -C "$dir" checkout -q --detach "$commit"
 cd "$dir"
-"$uv" sync -q --frozen --group cuda
+"$uv" sync -q --frozen --group cuda --group playground
 py=.venv/bin/python pins=.venv/lock-pins.txt
 "$uv" pip freeze --python $py | grep -iE \
     "^(mujoco|mujoco-mjx|warp-lang|metaworld|numpy|flax|brax|playground|ml-collections|orbax-checkpoint)==" > $pins
