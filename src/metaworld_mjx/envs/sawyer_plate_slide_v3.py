@@ -22,6 +22,13 @@ class _SawyerPlateSlideBase(SawyerXYZEnv):
     #: forward pass recomputes from the model, so their cabinet stays where
     #: the model file puts it, and only the goal site moves.
     MOVES_CABINET = True
+    #: The puck slides on two joints, flush with the table top: its table
+    #: contacts sit at distance 0 with no joint along their normal, so in C
+    #: MuJoCo 4.1 they carry no force (3.10 drops them). MuJoCo Warp's float32
+    #: puts the puck 1.4e-8 m into the table, and any overlap turns the table's
+    #: friction on: in C, the puck 14 nm lower ends the expert's first 150
+    #: steps 4 cm short. Excluding the pair gives C's forces.
+    EXCLUDED_PAIRS = (("tablelink", "puck"),)
 
     def __init__(self, config: SawyerXYZConfig | None = None):
         super().__init__(config)

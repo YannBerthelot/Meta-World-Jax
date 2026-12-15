@@ -93,6 +93,19 @@ the CPU, slowly.
   (`mjx_env.step`, since d7b8877); `VectorEnv` sizes 96 slots a lane, 1.5 times
   the most one world held when measured (63, button-press-v3); the expert's
   most on the GPU is 61 (checks.md).
+- **The plate-slide puck's table contacts are excluded** (plate-slide-v3,
+  -back, -side, -back-side). The puck slides on two joints with its bottom
+  flush with the table top, so its four table contacts sit at distance
+  exactly 0, and with no joint along their normal they carry no force: C
+  MuJoCo 4.1 keeps them with zero force over the whole expert episode, C 3.10
+  drops them. MuJoCo Warp's float32 puts the puck 1.4e-8 m into the table, and
+  any overlap, 14 nm or 1 µm, turns the table's friction on (in C itself, the
+  expert's first 150 steps then end with the puck 4 cm short). The port
+  excludes the pair (`EXCLUDED_PAIRS`; the puck's unnamed body takes the name
+  `puck`). One step from Meta-World's states on plate-slide-v3: hand and puck
+  gaps 1.1e-3 and 1.9e-3 before, 2.5e-7 and 7.6e-8 after
+  (tests/test_flush_table_contacts.py). No other task has a contact at
+  distance exactly 0 along Meta-World's expert (200 steps, seed 0).
 - **Static geometry moved at reset.** MuJoCo Warp places geoms of bodies
   welded to the world once, when its data is made; tasks that move such a body
   at reset (a peg, a shelf, a goal wall) would collide where it was.

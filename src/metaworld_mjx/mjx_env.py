@@ -33,11 +33,21 @@ def load_mj_model(
     solver_iterations: int = 6,
     ls_iterations: int = 6,
     zero_geom_margins: bool = False,
+    excluded_pairs: tuple[tuple[str, str], ...] = (),
 ) -> mujoco.MjModel:
     """Load a MuJoCo model with this package's settings: native CCD off and
     the solver's iterations. Meta-World's 1 mm gripper margins are kept unless
-    zero_geom_margins."""
-    model = mujoco.MjModel.from_xml_path(xml_path)
+    zero_geom_margins. excluded_pairs: (body, geom) names whose bodies'
+    contacts are excluded; a geom's unnamed body takes the geom's name."""
+    if excluded_pairs:
+        spec = mujoco.MjSpec.from_file(xml_path)
+        for body_name, geom_name in excluded_pairs:
+            body = spec.geom(geom_name).parent
+            body.name = body.name or geom_name
+            spec.add_exclude(bodyname1=body_name, bodyname2=body.name)
+        model = spec.compile()
+    else:
+        model = mujoco.MjModel.from_xml_path(xml_path)
     if timestep is not None:
         model.opt.timestep = timestep
     model.opt.iterations = solver_iterations
