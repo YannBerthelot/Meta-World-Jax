@@ -75,7 +75,7 @@ def skinned_pair(geomtype1: int, geomtype2: int) -> bool:
 def flush_tolerance(w1: wp.vec3, w2: wp.vec3) -> float:
     """float32's rounding of the contact's world coordinates: FLUSH_ULPS ulp
     of the largest coordinate of its two witness points."""
-    largest = float(0.0)
+    largest = float(0.0)  # noqa: UP018 (a Warp variable needs its type)
     for i in range(3):
         largest = wp.max(largest, wp.max(wp.abs(w1[i]), wp.abs(w2[i])))
     return FLUSH_ULPS * FLOAT32_EPS * largest

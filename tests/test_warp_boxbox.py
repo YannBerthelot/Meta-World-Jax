@@ -39,7 +39,6 @@ import numpy as np
 import pytest
 from mujoco import mjx
 
-
 PAD = (0.045, 0.015, 0.003)
 FLOOR = (0.1, 0.1, 0.005)  # Meta-World's bin floor
 CUBE = 0.02

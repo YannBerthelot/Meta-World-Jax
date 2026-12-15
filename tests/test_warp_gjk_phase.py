@@ -20,7 +20,6 @@ import mujoco
 import numpy as np
 from mujoco import mjx
 
-
 RADIUS, HALF_LENGTH = 0.02, 0.04
 CYLINDER = (0.05, 0.05)  # radius, half-height; axis z, at the origin
 XML = f"""<mujoco><worldbody>
