@@ -10,10 +10,11 @@ tools/curves.py goes on from its last chunk).
 
 Seeds come in two stages. Stage 1 (--seeds K): seeds 0 to K-1 of each task,
 which measure the spread of the final return at the horizon. Stage 2
-(--size-from, stage 1's records): per task, the seeds plot_curves.
-seeds_needed asks for at the spreads measured, n = (1.68 sqrt(cv_a^2 +
-cv_b^2) / 0.05)^2, at most --max-seeds, less those already run; it prints
-the margin each task's n reaches. Each job's RAM, VRAM and hours come from a
+(--size-from, stage 1's rows): per task, the fewest seeds with 80% power
+(plot_curves.seeds_for_power: the chance that the IQM's 95% bootstrap
+interval lies within +-5% when the two sides are the same, simulated at the
+spread measured), at most --max-seeds, less those already run; it prints the
+power each task's seeds reach. Each job's RAM, VRAM and hours come from a
 pilot's chunk records (OUT.chunks.jsonl), never guessed: the largest peak
 memory times --margin, and the hours of --steps at the slowest steady pilot
 rate times --hours-margin. The expected job-hours (pilot rate, no margin) go
@@ -28,13 +29,14 @@ new submission takes a new --tag.
 import argparse
 import json
 import math
-import statistics
 import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
+
 from curves import SIDES
-from plot_curves import Z_SEEDS, finals, read_runs, seeds_needed
+from plot_curves import POWER, finals, power, read_runs, seeds_for_power, spread
 
 MT10 = (
     "reach-v3",
@@ -98,9 +100,9 @@ def pinned(repo: str) -> str:
     return git("rev-parse", "HEAD").strip()
 
 
-def stage_two(paths: list[Path], tasks, most: int) -> dict[str, list[int]]:
+def stage_two(paths: list[Path], tasks, most: int, rng) -> dict[str, list[int]]:
     """Per task, the seeds stage 2 adds after the paired seeds of stage 1's
-    records, and a line on the margin they reach."""
+    rows, and a line on the power they reach."""
     runs, plan = read_runs(paths), {}
     for task in tasks:
         if task not in runs:
@@ -110,14 +112,14 @@ def stage_two(paths: list[Path], tasks, most: int) -> dict[str, list[int]]:
         if ran[0] != ran[1]:
             sys.exit(f"{task}: the sides ran seeds {ran[0]} and {ran[1]}")
         reference, ours = (finals(runs[task][side], "returns") for side in SIDES)
-        n = min(most, max(len(ran[0]), seeds_needed(reference, ours)))
+        cv = spread(reference, ours)
+        needed, _ = seeds_for_power(cv, most, rng)
+        n = max(len(ran[0]), needed)
         plan[task] = list(range(ran[0][-1] + 1, ran[0][-1] + 1 + n - len(ran[0])))
-        base = statistics.mean(reference)
-        spread = math.hypot(*(statistics.stdev(x) / base for x in (reference, ours)))
         print(
-            f"{task}: cv {spread:.3f} (both over Meta-World's {base:,.0f}),"
-            f" {seeds_needed(reference, ours)} seeds for 5%, {n} planned:"
-            f" margin +-{100 * Z_SEEDS * spread / math.sqrt(n):.1f}%"
+            f"{task}: cv {cv:.3f} (pooled, over Meta-World's IQM), {n} seeds:"
+            f" power {power(n, cv, rng):.2f} (80% at {needed}"
+            f"{'' if power(most, cv, rng) >= POWER else ' or more'})"
         )
     return plan
 
@@ -182,7 +184,8 @@ def main() -> None:
         sys.exit("--runs inside the clone would leave it changed")
     head, sizes = pinned(args.repo), pilot_sizes(args.pilot)
     if args.size_from:
-        plan = stage_two(args.size_from, args.tasks, args.max_seeds)
+        rng = np.random.default_rng(0)
+        plan = stage_two(args.size_from, args.tasks, args.max_seeds, rng)
     else:
         plan = {task: list(range(args.seeds)) for task in args.tasks}
     args.out.mkdir(parents=True, exist_ok=True)

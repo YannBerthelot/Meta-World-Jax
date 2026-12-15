@@ -8,8 +8,7 @@ a chunk after the first, times --hours-margin, rounded up; one job per side,
 task and seed, ids carrying --tag; each job runs in the clone and refuses
 unless it is at the commit read when the files were made, unchanged; a
 clone with changes or added files is refused; stage 2 adds, per task, the
-seeds plot_curves.seeds_needed asks for, at most --max-seeds, after those
-run. Expected values worked by hand below.
+seeds with 80% power, at most --max-seeds, after those run. Expected values worked by hand below.
 """
 
 import json
@@ -20,6 +19,7 @@ from pathlib import Path
 import pytest
 import tomllib
 
+import plot_curves
 from curves_jobs import main
 
 REPO = Path(__file__).resolve().parents[1]
@@ -106,13 +106,17 @@ def finals_rows(task, side, finals):
             for seed, x in enumerate(finals)]  # fmt: skip
 
 
-def test_stage_two_adds_the_seeds_the_spread_asks_for_up_to_the_cap(setup, monkeypatch):
+def test_stage_two_adds_the_seeds_80_percent_power_asks_for_up_to_the_cap(
+    setup, monkeypatch
+):
     tmp_path, _, _, argv = setup
+    monkeypatch.setattr(plot_curves, "EXPERIMENTS", 200)
     rows = (
-        # 61 seeds for 5% (tests/test_plot_curves.py), capped at 30: 26 more.
+        # sd 16.3 a side over an IQM of 100: cv 0.163, about 260 seeds for
+        # 80% by normal theory, capped at 30: 26 more.
         finals_rows("reach-v3", "metaworld", [80, 100, 100, 120])
         + finals_rows("reach-v3", "metaworld-mjx", [90, 110, 110, 130])
-        # 2 seeds suffice: the 4 run stay, none added.
+        # cv 0.016: 3 seeds give 80% by normal theory, the 4 run stay.
         + finals_rows("push-v3", "metaworld", [98, 100, 100, 102])
         + finals_rows("push-v3", "metaworld-mjx", [98, 100, 100, 102])
     )
