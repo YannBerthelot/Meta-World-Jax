@@ -23,7 +23,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from same_policy import _commit, _environment
+from checkout import committed
+from same_policy import _environment
 
 #: Room per world while measuring: far above anything a task needs, so that
 #: nothing is dropped while counting.
@@ -71,7 +72,6 @@ def measure(task: str, worlds: int, steps: int, seed: int, policy: str) -> dict:
         most_rows = max(most_rows, rows)
     return {
         "task": task,
-        "commit": _commit(),
         "worlds": worlds,
         "steps": steps,
         "seed": seed,
@@ -94,10 +94,12 @@ def main() -> None:
     parser.add_argument("--policy", choices=["expert", "random"], default="expert")
     parser.add_argument("--out", help="append one JSON line per task")
     arguments = parser.parse_args()
+    commit = committed()  # before the run: a refusal costs nothing
     for task in arguments.task:
         row = measure(
             task, arguments.worlds, arguments.steps, arguments.seed, arguments.policy
         )
+        row = {"commit": commit, **row}
         print(
             f"{task:28s} contacts per world {row['contacts_per_world_max']:3d}"
             f"  batch of {row['worlds']} {row['contacts_total_max']:4d}"

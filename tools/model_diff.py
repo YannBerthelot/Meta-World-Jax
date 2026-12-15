@@ -43,7 +43,8 @@ import jax.numpy as jnp
 import mujoco
 import numpy as np
 
-from same_policy import _commit, _environment
+from checkout import committed
+from same_policy import _environment
 
 RTOL = 2.0**-23
 ATOL_RESET = 1e-6
@@ -466,7 +467,6 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
                         reference if name != "derived" else intended_leaves
                     ),
                     "unmatched": unmatched if name == "derived" and first else [],
-                    "commit": _commit(),
                     **_environment(),
                 }
             )
@@ -500,8 +500,10 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out")
     arguments = parser.parse_args()
+    commit = committed()  # before the run: a refusal costs nothing
     for task in arguments.tasks:
         for row in diff_task(task, arguments.resets, arguments.seed):
+            row["commit"] = commit
             found = [d for d in row["differences"] if d["class"] == "undocumented"]
             print(
                 f"{task:28s} {row['comparison']:8s} reset {row['reset']}"

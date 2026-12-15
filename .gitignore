@@ -4,3 +4,12 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 dist/
+# The tools' default outputs, at the checkout's root: a run, or its resume, is
+# not refused for its own output (tools/checkout.py). Results kept go to
+# docs/data/, which stays visible.
+/*.jsonl
+/*.jsonl.ckpt/
+# C MuJoCo's default error handler appends its warnings to MUJOCO_LOG.TXT in
+# the working directory; untracked, it would make tools/checkout.py refuse
+# every later run from that checkout.
+MUJOCO_LOG.TXT

@@ -734,9 +734,11 @@ def main() -> None:
     parser.add_argument("--out")
     arguments = parser.parse_args()
 
+    from checkout import committed
     from metaworld_mjx.env_dict import ENV_CLS_MAP
-    from same_policy import _commit, _environment
+    from same_policy import _environment
 
+    commit = committed()  # before the run: a refusal costs nothing
     W = warp_modules(arguments.device)
     xml = ENV_CLS_MAP[arguments.task].xml_path.fget(None)
     start, results = time.time(), []
@@ -752,7 +754,7 @@ def main() -> None:
             results.append(({"episode": episode, "t": sample["t"], "substep": sample["substep"]},
                             per_stage))
     summary = summarise(results)
-    row = {"task": arguments.task, "commit": _commit(), **_environment(),
+    row = {"task": arguments.task, "commit": commit, **_environment(),
            "warp_device": arguments.device, "warp_patches": W.patches, "states": len(results),
            "episodes": arguments.episodes, "steps": arguments.steps, "every": arguments.every,
            "seed": arguments.seed, "seconds": round(time.time() - start, 1),

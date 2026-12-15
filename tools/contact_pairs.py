@@ -30,7 +30,8 @@ import mujoco
 import numpy as np
 from mujoco import mjx
 
-from same_policy import _commit, _environment
+from checkout import committed
+from same_policy import _environment
 
 
 def _geom_label(model: mujoco.MjModel, geom: int) -> str:
@@ -195,7 +196,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", help="append one JSON line per geom pair")
     arguments = parser.parse_args()
-    provenance = {"commit": _commit(), **_environment()}
+    provenance = {"commit": committed(), **_environment()}
     for task in arguments.task:
         rows = audit(
             task, arguments.episodes, arguments.steps, arguments.every, arguments.seed

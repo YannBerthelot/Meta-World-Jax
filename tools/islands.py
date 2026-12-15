@@ -20,7 +20,7 @@ from importlib.metadata import version
 
 import numpy as np
 
-from same_policy import _commit
+from checkout import committed
 
 
 def run(task, island_off, episodes, steps, seed):
@@ -59,6 +59,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out")
     a = parser.parse_args()
+    commit = committed()  # before the run: a refusal costs nothing
     import mujoco
 
     for task in a.task:
@@ -75,7 +76,7 @@ def main() -> None:
             "bit_identical_episodes": same,
             "mujoco": mujoco.__version__, "metaworld_version": version("metaworld"),
             "python": platform.python_version(), "host": socket.gethostname(),
-            "commit": _commit(),
+            "commit": commit,
         }
         print(
             f"{task}: return {row['return_islands']:.1f} -> {row['return_no_islands']:.1f},"

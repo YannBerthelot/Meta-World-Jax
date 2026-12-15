@@ -30,7 +30,8 @@ import jax.numpy as jnp
 import mujoco
 import numpy as np
 
-from same_policy import _commit, _environment
+from checkout import committed
+from same_policy import _environment
 
 TASK = "push-v3"
 SETTINGS = {
@@ -121,7 +122,7 @@ def main() -> None:
     run = (arguments.episodes, arguments.steps, arguments.held_from, arguments.seed)
     row = {
         "task": TASK,
-        "commit": _commit(),
+        "commit": committed(),
         **_environment(),
         "episodes": arguments.episodes,
         "steps": arguments.steps,
