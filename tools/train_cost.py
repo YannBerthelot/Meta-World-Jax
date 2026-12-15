@@ -74,7 +74,7 @@ def main() -> None:
     import jax
     from ajax.checkpoint import load_checkpoint, save_checkpoint
 
-    where = provenance(on_cpu=False)  # the agent's device
+    where = provenance()  # the agent's device
     env = training_env(arguments.side, arguments.task, arguments.seed)
     options = (
         {"env_params": env.default_params} if arguments.side == "metaworld" else {}

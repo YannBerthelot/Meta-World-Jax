@@ -1,14 +1,19 @@
 """tools/checkout.py: the commit a tool records is its checkout's HEAD, and a
-checkout that differs from it is refused, untracked files included.
+checkout that differs from it is refused, untracked files included; the
+tools' default outputs at the root (.gitignore) are not a difference.
 
-Contract: checkout.committed's docstring.
+Contract: checkout.committed's docstring and the repository's .gitignore.
 """
 
+import pathlib
+import shutil
 import subprocess
 
 import pytest
 
 from checkout import committed
+
+REPOSITORY = pathlib.Path(__file__).resolve().parents[1]
 
 
 def git(folder, *arguments):
@@ -50,3 +55,28 @@ def test_a_run_from_uncommitted_code_is_refused(checkout, path, text):
     with pytest.raises(SystemExit):
         committed(checkout)
 
+
+@pytest.mark.parametrize(
+    "path", ["speed.jsonl", "train_cost.jsonl", "train_cost.jsonl.ckpt/1.pkl"]
+)
+def test_a_runs_own_output_at_the_root_does_not_refuse_it(checkout, path):
+    # Bug caught: speed.py's second side, or any --resume, refused because the
+    # run's default --out (or train_cost's OUT.ckpt/) was an untracked file.
+    shutil.copy(REPOSITORY / ".gitignore", checkout / ".gitignore")
+    git(checkout, "add", ".gitignore")
+    git(checkout, "commit", "-q", "-m", "ignore")
+    (checkout / path).parent.mkdir(parents=True, exist_ok=True)
+    (checkout / path).write_text("{}\n")
+    committed(checkout)
+
+
+def test_a_new_result_kept_in_docs_data_still_refuses(checkout):
+    # Bug caught: a root-blind ignore rule (*.jsonl) hiding docs/data's result
+    # files, so a run from a checkout missing one recorded a clean commit.
+    shutil.copy(REPOSITORY / ".gitignore", checkout / ".gitignore")
+    git(checkout, "add", ".gitignore")
+    git(checkout, "commit", "-q", "-m", "ignore")
+    (checkout / "docs" / "data").mkdir(parents=True)
+    (checkout / "docs" / "data" / "new.jsonl").write_text("{}\n")
+    with pytest.raises(SystemExit):
+        committed(checkout)

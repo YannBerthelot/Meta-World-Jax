@@ -29,8 +29,9 @@ Each row is one JSON line: the rate from the median of --repeats timed
 runs, the cores the side kept busy over them (cores_used: CPU seconds of
 the process and its workers over wall seconds), with the host, the CPU model
 and core count, the device, the commit and the libraries' versions. A
-checkout with any change, an untracked file included, is refused
-(checkout.committed): the recorded commit must be the code that ran.
+checkout with any change, an untracked file included, is refused once,
+before the first row (checkout.committed): the recorded commit must be the
+code that ran.
 
     python tools/speed.py --task reach-v3 --envs 1 256 4096 --side mjx
     JAX_PLATFORMS=cpu python tools/speed.py --task reach-v3 --envs 1 16 \
@@ -125,22 +126,19 @@ def measured(out: str) -> set[tuple]:
     return {tuple(row.get(field) for field in ROW) for row in lines}
 
 
-def provenance(on_cpu: bool) -> dict:
+def provenance() -> dict:
     """same_policy's record of where a result ran, with the CPU and
-    Gymnasium's version; a CPU side's device is the CPU."""
+    Gymnasium's version, taken once a run."""
     import gymnasium
 
     from same_policy import _environment
 
-    row = {
+    return {
         "commit": committed(),
         **_environment(),
         **cpu(),
         "gymnasium": gymnasium.__version__,
     }
-    if on_cpu:
-        row.update(device="cpu", device_kind=row["cpu"])
-    return row
 
 
 def mjx_rate(task: str, n_envs: int, steps: int, repeats: int, seed: int) -> dict:
@@ -261,8 +259,9 @@ def main() -> None:
     whole_episodes(arguments.steps)
     cores = cpu()["cores"]
     done = measured(arguments.out) if arguments.resume else set()
+    where = provenance()
     for side in arguments.side:
-        where = provenance(on_cpu=side != "mjx")
+        device = {} if side == "mjx" else {"device": "cpu", "device_kind": where["cpu"]}
         for task in arguments.task:
             for n_envs in arguments.envs:
                 if side == "async" and n_envs > cores:
@@ -286,6 +285,7 @@ def main() -> None:
                     seed=arguments.seed,
                     steps_per_second=rate,
                     **where,
+                    **device,
                 )
                 with open(arguments.out, "a") as out:
                     out.write(json.dumps(row) + "\n")
