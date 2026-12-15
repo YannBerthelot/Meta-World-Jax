@@ -50,7 +50,9 @@ def setup(tmp_path):
     ).stdout.strip()  # fmt: skip
     # The branch the jobs check, held by the clone itself, so that the tests do
     # not depend on the branches of the checkout they run in.
-    for command in (["branch", "-f", "reviewed", head], ["remote", "add", "self", str(clone)],
+    # "older" stops one commit short of HEAD: a branch HEAD is not on.
+    for command in (["branch", "-f", "reviewed", head], ["branch", "-f", "older", head + "~1"],
+                    ["remote", "add", "self", str(clone)],
                     ["fetch", "-q", "self"]):  # fmt: skip
         subprocess.run(["git", "-C", str(clone), *command], check=True)
     argv = ["curves_jobs.py", "--pilot", *pilot, "--repo", str(clone),
@@ -129,9 +131,9 @@ def test_a_clone_with_an_added_file_is_refused(setup, monkeypatch):
 def test_a_commit_not_on_the_branch_or_not_the_clones_is_refused(setup, monkeypatch):
     """Catches jobs pinned to unreviewed code, or to a commit the clone is not at."""
     _, _, head, argv = setup
-    off_branch = [*argv, "--tag", "t", "--branch", "origin/main"]
+    off_branch = [*argv, "--tag", "t", "--branch", "self/older"]
     monkeypatch.setattr(sys, "argv", off_branch)
-    with pytest.raises(SystemExit, match="not on origin/main"):
+    with pytest.raises(SystemExit, match="not on self/older"):
         main()
     other = [a if a != head else "0" * 40 for a in argv]
     monkeypatch.setattr(sys, "argv", [*other, "--tag", "t"])

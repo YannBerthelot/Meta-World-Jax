@@ -52,6 +52,11 @@ NATIVECCD = int(mujoco.mjtDisableBit.mjDSBL_NATIVECCD)
 #: Added by mjx.put_model for Warp, which has no constraint islands; C MuJoCo
 #: solves each island on its own (engine_forward.c, mj_fwdConstraint / solveIslandTask).
 ISLAND = int(mujoco.mjtDisableBit.mjDSBL_ISLAND)
+#: MuJoCo Warp's print when the solver stops at its iteration limit, which the
+#: port switches off (it runs 6 iterations on purpose); no physics reads it.
+from mujoco.mjx.third_party.mujoco_warp._src.types import OverflowType  # noqa: E402
+
+ITERATIONS_WARNING = int(OverflowType.ITERATIONS)
 #: The port's documented changes to Meta-World's model (docs/differences.md):
 #: field -> (the port's value, or for flags the bits it may add; where).
 DOCUMENTED = {
@@ -61,6 +66,8 @@ DOCUMENTED = {
         NATIVECCD | ISLAND,
         "Contacts: native CCD off; Solver: no islands",
     ),
+    # For this flag field, the bits the port may remove.
+    "opt.warn_overflow": (ITERATIONS_WARNING, "Solver: no iteration-limit print"),
 }
 #: Goal-marker sites the port places differently from Meta-World (it moves the
 #: marker of the other goal away, Meta-World leaves it where the XML puts it).
@@ -225,6 +232,9 @@ def _documented(field: str, reference: np.ndarray, port: np.ndarray) -> str | No
     if field == "opt.disableflags":
         added, removed = int(port) & ~int(reference), int(reference) & ~int(port)
         return where if not removed and not added & ~value else None
+    if field.startswith("opt.warn_overflow"):
+        added, removed = int(port) & ~int(reference), int(reference) & ~int(port)
+        return where if not added and not removed & ~value else None
     return where if np.all(port == value) else None
 
 

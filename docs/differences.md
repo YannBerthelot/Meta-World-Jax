@@ -139,7 +139,10 @@ Meta-World's. At 256 episodes on 50 tasks the two settings give the same
 success verdicts (45 equivalent, 5 not shown, 0 different) and the same return
 verdicts but for one task on the edge of its margin (disassemble-v3, lower
 bound -5.006%); one step from Meta-World's states gives the same values (from
-its warm start, Newton converges well within 6 iterations).
+its warm start, Newton converges well within 6 iterations). Since 6 iterations
+is the intended limit, the port turns off MuJoCo Warp's warning that the solver
+reached it (`opt._impl.warn_overflow`, the ITERATIONS bit); its other overflow
+warnings stay on.
 
 ## Rendering only
 
