@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 
 import jax
 import jax.numpy as jnp
@@ -630,6 +631,20 @@ def trace_draws(task: str, n: int, seed: int, frozen: int = 200) -> dict:
     return out
 
 
+def finished_tasks(path: str | None) -> set[str]:
+    """The tasks whose rows ``path`` holds already, so that a restarted run
+    resumes after them; a last row cut short by the stop is removed."""
+    if not path or not os.path.exists(path):
+        return set()
+    with open(path) as handle:
+        text = handle.read()
+    whole = text[: text.rfind("\n") + 1]
+    if whole != text:
+        with open(path, "w") as handle:
+            handle.write(whole)
+    return {json.loads(line)["task"] for line in whole.splitlines() if line}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--task", nargs="+", required=True)
@@ -643,7 +658,11 @@ def main() -> None:
     parser.add_argument("--max-brackets", type=int, default=MAX_BRACKETS)
     parser.add_argument("--out")
     args = parser.parse_args()
+    done = finished_tasks(args.out)
     for task in args.task:
+        if task in done:
+            print(f"{task}: in {args.out} already", flush=True)
+            continue
         row = trace_task(task, args.episodes, args.steps, args.every, args.grid, args.seed,
                          max_brackets=args.max_brackets)
         if row["brackets_dropped"]:

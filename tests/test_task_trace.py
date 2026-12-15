@@ -13,7 +13,15 @@ quaternions give 6e-8), edges within 1 micrometre.
 import numpy as np
 import pytest
 
-from task_trace import FLAGS, TERMS, find_edges, trace_draws, trace_resets, trace_task
+from task_trace import (
+    FLAGS,
+    TERMS,
+    find_edges,
+    finished_tasks,
+    trace_draws,
+    trace_resets,
+    trace_task,
+)
 
 TASKS = ["pick-place-v3", "drawer-open-v3"]
 
@@ -54,6 +62,16 @@ def test_bisection_counts_the_brackets_its_cap_drops():
     assert count == {"peak": 8, "dropped": 0}
     edges, count = find_edges(_staircase, points, _staircase(points), cap=4)
     assert len(edges) == 4 and count == {"peak": 8, "dropped": 4}
+
+
+def test_a_restarted_run_skips_finished_tasks_and_drops_a_cut_row(tmp_path):
+    """A job restarted by labd must neither redo a finished task nor append
+    after half a row (one unreadable line spoils the whole file)."""
+    out = tmp_path / "rows.jsonl"
+    out.write_text('{"task": "reach-v3"}\n{"task": "push-v3", "gaps": {"ob')
+    assert finished_tasks(str(out)) == {"reach-v3"}
+    assert out.read_text() == '{"task": "reach-v3"}\n'
+    assert finished_tasks(str(tmp_path / "none.jsonl")) == set()
 
 
 def test_a_success_radius_one_millimetre_off_is_found():
