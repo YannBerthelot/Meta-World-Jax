@@ -29,7 +29,7 @@ With 50 tasks, about 5 intervals at 90% will exclude the true value by chance
 alone, even for a port that matched Meta-World exactly. A lone "different" is
 therefore not a finding by itself. Read it with the one-step gaps (does a
 single step already disagree?), Meta-World's own spread on that task (the
-MuJoCo-version section below) and the float32 noise floor (placeholder below).
+MuJoCo-version section below) and the float32 noise floor (below).
 
 The margins were fixed in `tools/report.py` before the rows were read. ±5% is
 the margin gymnasium-mjx uses for its learning curves; its same-policy check
@@ -810,17 +810,62 @@ Meta-World, state your MuJoCo version.
 
 </details>
 
-## Float32 noise floor
+## Episode by episode, and the float32 noise floor
 
-<!-- PLACEHOLDER (lead): filled from tools/fp_floor.py, "Meta-World against
-itself with its reset state rounded to float32", 256 episodes, same frozen
-reset vectors; its data (docs/data/fp-floor-*.jsonl) was still running when
-this page was written. Put here: what the rounding alone moves Meta-World's
-expert (success and return, with the same 90% intervals), and reread the
-three "different" tasks above (push-back-v3, stick-pull-v3, window-open-v3)
-against it. -->
+The comparison above runs each side from its own reset draws, so each mean
+return carries the spread between 256 reset vectors as well as any
+difference between the simulators. Two tools remove that spread, both at
+`5fc93d8` on bob, 256 episodes, `default` solver:
 
-*Not yet measured in this document.*
+- `tools/same_policy.py --paired` (`docs/data/same-policy-paired-gpu-5fc93d8.jsonl`):
+  metaworld-mjx resets from Meta-World's own frozen reset vectors, episode
+  for episode, and each episode's return is differenced with Meta-World's.
+- `tools/fp_floor.py` (`docs/data/fp-floor-5fc93d8.jsonl`): Meta-World
+  against itself, on the same vectors, with its state after each reset
+  (joint positions and velocities, the mocap pose) rounded to float32. This
+  is the floor any float32 port starts from. It rounds only once per
+  episode, so for chaotic tasks it is a lower bound of what float32
+  arithmetic at every step does.
+
+| | metaworld-mjx against Meta-World | Meta-World float32 reset against Meta-World |
+|---|---:|---:|
+| Success equivalent within ±5 points | 50 | 50 |
+| Episodes whose success differs, all tasks (of 12,800) | 27 | 0 |
+| Return equivalent within ±5% | 46 | 48 |
+| Return, no difference found | 2 (coffee-push, sweep-into) | 2 (coffee-push, stick-pull) |
+| Return, different | 2 (push-back, stick-pull) | 0 |
+
+Paired, the unpaired "different" verdicts change: push-back-v3 is +0.5% to
++6.8% (it was -10.4% unpaired: most of that was the spread between reset
+vectors), stick-pull-v3 -13.6% to -0.6%, window-open-v3 -0.0% to +0.1%.
+
+The episodes whose success differs: disassemble-v3 6 gained and 10 lost,
+box-close-v3 4 and 2, peg-unplug-side-v3 0 and 2, stick-pull-v3 1 and 1,
+basketball-v3 1 and 0.
+
+Most tasks are chaotic only in a few episodes: the median per-episode
+return gap is below 1e-3 on 38 tasks. Where it is not, the floor tells
+chaos from a systematic difference:
+
+| Task | Median per-episode return gap, port | Episodes within 1% of Meta-World's return, port | Same, float32 floor |
+|---|---:|---:|---:|
+| door-unlock-v3 | 4.8e-2 | 29 | 250 |
+| stick-pull-v3 | 3.0e-2 | 58 | 141 |
+| box-close-v3 | 1.0e-2 | 120 | 252 |
+| coffee-push-v3 | 6.6e-3 | 105 | 184 |
+| peg-unplug-side-v3 | 4.2e-3 | 166 | 184 |
+| button-press-v3 | 3.7e-3 | 227 | 239 |
+| button-press-wall-v3 | 3.6e-3 | 237 | 232 |
+| disassemble-v3 | 2.9e-3 | 169 | 256 |
+
+stick-pull, coffee-push, peg-unplug-side and button-press-wall are chaotic
+in Meta-World itself: rounding the start to float32 already moves a third
+to half of their episodes by over 1%. door-unlock-v3 is not: nearly every
+episode differs by about 5% while its mean stays within 1 to 3%, a
+systematic difference (its one-step hand gap, 1.7e-3 m, is also the
+largest of the 50 tasks). Open, with box-close-v3 and disassemble-v3. The
+button-press tasks' gap is the button housing's contacts (contact pairs
+above).
 
 ## Run to run on a GPU
 
