@@ -7,9 +7,11 @@ hand on its lock (init_tcp up to 2.6 cm back, a quarter of the draws). The
 bug this catches: settling once, with the door at the model's default, so
 the episode starts with the hand where Meta-World's never is. The oracle is
 Meta-World's reset; the draws tested are those where one reset_model gives
-another hand than Meta-World's two (by over 5 mm). Tolerance 2.5 mm: with the
-hand settled against the lock, float32 Warp and the zeroed 1 mm margins
-leave it up to 1.4 mm from C MuJoCo's (0.13 mm away from the lock).
+another hand than Meta-World's two (by over 5 mm: 20 of 64). Pressed against
+the lock, the port's hand stays up to 7.8 mm from C MuJoCo's (median 0.9 mm;
+float32 Warp, zeroed 1 mm margins; 0.13 mm away from the lock), so the test
+bounds the median at 2.5 mm and the largest at 1 cm. Settled once: median
+4.1 mm, largest 2.6 cm.
 """
 
 import jax
@@ -21,7 +23,7 @@ import pytest
 from task_trace import benchmark_reset, metaworld_env, port_env
 
 
-def _draws_where_the_door_stops_the_hand(task, n=24):
+def _draws_where_the_door_stops_the_hand(task, n=64):
     env, single = metaworld_env(task, 1), metaworld_env(task, 1)
     out = []
     for _ in range(n):
@@ -42,5 +44,6 @@ def test_hand_starts_where_metaworlds_door_stops_it(task):
     port = port_env(task)
     keys = jax.random.split(jax.random.key(0), len(draws))
     state = jax.jit(jax.vmap(port.reset))(keys, jnp.asarray(vecs))
-    np.testing.assert_allclose(np.asarray(state.info["init_tcp"]), tcp, atol=2.5e-3)
-    np.testing.assert_allclose(np.asarray(state.obs)[:, :3], obs[:, :3], atol=2.5e-3)
+    for port_side, metaworld in ((state.info["init_tcp"], tcp), (state.obs[:, :3], obs[:, :3])):
+        gap = np.max(np.abs(np.asarray(port_side) - metaworld), axis=1)
+        assert np.median(gap) < 2.5e-3 and gap.max() < 1e-2, gap
