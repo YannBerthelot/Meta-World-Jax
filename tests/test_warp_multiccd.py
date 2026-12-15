@@ -9,7 +9,9 @@ cannot clip, none of them in Meta-World with native CCD on.) A puck-sized cylind
 objGeom) is set on a box in random poses, a third each of any orientation,
 nearly cap-down and nearly side-down, and both simulators detect its
 contacts: at depths of 0.2 to 2 mm, and at 1 to 50 micrometres, where
-float32 GJK misses overlaps that C finds.
+float32 GJK misses overlaps that C finds unless warp_flush searches again.
+The package's patches are applied, as SawyerXYZEnv applies them, before any
+test builds a kernel.
 
 Tolerances: the counts are compared per pose, 95% of poses must agree, not
 all, as float32 against float64 can flip a clipping test. Positions are
@@ -26,6 +28,10 @@ import mujoco
 import numpy as np
 from mujoco import mjx
 
+from metaworld_mjx.warp_patches import apply_warp_patches
+
+#: Applied at collection, before any test builds a convex kernel.
+PATCHES = apply_warp_patches()
 
 RADIUS = HALF_HEIGHT = 0.02
 XML = f"""<mujoco><worldbody>
@@ -109,13 +115,14 @@ def test_cylinder_on_box_gets_c_mujocos_contact_points():
 def test_shallow_cylinder_on_box_touches_as_in_c_mujoco():
     """Catches float32 GJK stalling short of shallow overlaps: on MuJoCo 3.10,
     unpatched, a cylinder resting 1 to 50 micrometres deep in a box got no
-    contact in a quarter of these poses (37 of 150); on 4.1, in 9 of 150 (all
-    1 to 8 micrometres deep).
+    contact in a quarter of these poses (37 of 150); on 4.1, without
+    warp_flush, in 9 of 150 (all 1 to 8 micrometres deep).
 
     Touching must agree in 98% of poses: the shallowest is 1 micrometre deep,
     300 times float32's resolution on centimetre geoms (3e-9 m), so rounding
     alone should not flip one; 2% leaves room for float32 reductions that
     differ between platforms. Counts and positions as in the test above."""
+    assert PATCHES["flush"]
     c_points, warp_points = contact_points(
         random_poses(np.random.default_rng(1), depths=(1e-6, 5e-5))
     )

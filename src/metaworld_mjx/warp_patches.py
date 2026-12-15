@@ -10,6 +10,9 @@ from __future__ import annotations
 
 def apply_warp_patches() -> dict[str, bool]:
     """Applies this package's patches to MuJoCo Warp, before Warp builds the
-    kernels they change (docs/differences.md). Returns whether each holds;
-    none on MuJoCo 4.1, whose Warp follows C where the 3.10 patches did."""
-    return {}
+    kernels they change (docs/differences.md): contacts between flush or
+    barely overlapping faces, which float32 GJK drops and C keeps. Returns
+    whether each holds."""
+    from metaworld_mjx.warp_flush import patch_warp_flush_contacts
+
+    return {"flush": patch_warp_flush_contacts()}

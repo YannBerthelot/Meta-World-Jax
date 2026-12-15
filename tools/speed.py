@@ -73,6 +73,7 @@ LABELS = {
 ROW = ("commit", "side", "task", "n_envs", "steps", "repeats", "seed", "without")
 # metaworld_mjx's MuJoCo Warp patches (docs/differences.md): module, entry point.
 PATCHES = {
+    "flush": ("warp_flush", "patch_warp_flush_contacts"),
 }
 
 
