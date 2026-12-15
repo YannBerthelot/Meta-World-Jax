@@ -16,6 +16,7 @@ import pytest
 from task_trace import (
     FLAGS,
     TERMS,
+    compare_sources,
     find_edges,
     finished_tasks,
     trace_draws,
@@ -88,6 +89,25 @@ def test_a_success_radius_one_millimetre_off_is_found():
     row = _small("pick-place-v3", port=Planted(port_env("pick-place-v3").config))
     channels = {e["channel"] for e in row["unmatched_edges"]}
     assert "success" in channels, row["unmatched_edges"][:3]
+
+
+def test_the_source_scan_reads_float32_constants_and_their_arithmetic(monkeypatch):
+    """The scan read only Python numbers: a threshold the port keeps as a
+    jnp.float32 attribute, or computes from one (hammer: half the handle's
+    length), was never compared, so a wrong one went unseen. A float32 copy of
+    Meta-World's value is the same threshold; a handle 1 cm long is not."""
+    import jax.numpy as jnp
+
+    from task_trace import metaworld_env, port_env
+
+    port = port_env("hammer-v3")
+    monkeypatch.setattr(type(port), "HAMMER_HANDLE_LENGTH", jnp.float32(0.14))
+    same = compare_sources(metaworld_env("hammer-v3", 0), port)
+    assert "< 0.07" not in same["comparisons_only_port"], same
+    monkeypatch.setattr(type(port), "HAMMER_HANDLE_LENGTH", jnp.float32(0.15))
+    off = compare_sources(metaworld_env("hammer-v3", 0), port)
+    assert "< 0.075" in off["comparisons_only_port"], off
+    assert "< 0.07" in off["comparisons_only_metaworld"], off
 
 
 def _reset_logic_gaps(task, n):

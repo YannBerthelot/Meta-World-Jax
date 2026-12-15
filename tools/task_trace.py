@@ -459,10 +459,12 @@ def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed
 # -- comparisons in the source ------------------------------------------------
 def comparisons(obj, roots) -> dict:
     """Every comparison against a number in a side's reward and success code:
-    (operator, number) -> source lines, with the number on the right and
-    ``self.NAME`` or a local ``NAME = number`` resolved. Calls are followed
-    into methods and into the packages' functions; asserts are skipped, and
-    Meta-World's reward keeps its "v2" branch."""
+    (operator, number) -> source lines, with the number on the right (see
+    ``number`` for what counts as one). Calls are followed into methods and
+    into the packages' functions; asserts are skipped, and Meta-World's
+    reward keeps its "v2" branch. Not seen: a threshold picked by a branch
+    (``a if c else b``, ``jnp.where``) or computed from a non-constant; the
+    state traces cross those."""
     import ast
     import inspect
     import sys
@@ -471,19 +473,45 @@ def comparisons(obj, roots) -> dict:
     ops = {ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
     flip = {"<": ">", "<=": ">=", ">": "<", ">=": "<="}
     ours = ("metaworld", "metaworld_mjx")
-    local = {}
+    local, scope = {}, {}
+    # Calls that only wrap a number: the port writes float32 constants so.
+    wrappers = {"as_f32", "float32", "float64", "array", "asarray", "float"}
+    arithmetic = {ast.Add: float.__add__, ast.Sub: float.__sub__,
+                  ast.Mult: float.__mul__, ast.Div: float.__truediv__}
+
+    def scalar(v):
+        """A Python, NumPy or JAX number (one element), as a float."""
+        if type(v) in (int, float):
+            return float(v)
+        if isinstance(v, (np.generic, np.ndarray, jax.Array)) and np.size(v) == 1:
+            return float(np.asarray(v).reshape(())) if np.asarray(v).dtype.kind in "iuf" else None
+        return None
 
     def number(node):
+        """The number an expression stands for, if it is a constant: a
+        literal, a local or module name, an attribute of self, of a class or
+        of a module, a number
+        wrapped in as_f32/jnp.float32/np.array..., or arithmetic of these."""
         if isinstance(node, ast.Name):
-            return local.get(node.id)
+            return local.get(node.id, scalar(scope.get(node.id)))
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
             return float(node.value)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
             v = number(node.operand)
             return None if v is None else -v
-        if isinstance(node, ast.Attribute) and getattr(node.value, "id", "") in ("self", "cls"):
-            v = getattr(obj, node.attr, None)
-            return float(v) if type(v) in (int, float) else None
+        if isinstance(node, ast.BinOp) and type(node.op) in arithmetic:
+            a, b = number(node.left), number(node.right)
+            if a is None or b is None or (isinstance(node.op, ast.Div) and b == 0):
+                return None
+            return arithmetic[type(node.op)](a, b)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            # self.X, cls.X, ClassName.X, module.X
+            owner = obj if node.value.id in ("self", "cls") else scope.get(node.value.id)
+            return None if owner is None else scalar(getattr(owner, node.attr, None))
+        if isinstance(node, ast.Call) and len(node.args) == 1:
+            f = node.func
+            name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
+            return number(node.args[0]) if name in wrappers else None
         return None
 
     def definition(item):
@@ -512,6 +540,8 @@ def comparisons(obj, roots) -> dict:
         tree, first, path, names = got
         local.clear()
         names = dict(names)
+        scope.clear()
+        scope.update(names)
         for node in ast.walk(tree):  # imports inside the function
             if isinstance(node, ast.ImportFrom) and node.module:
                 module = __import__(node.module, fromlist=["_"])
@@ -554,13 +584,19 @@ def comparisons(obj, roots) -> dict:
                     if type(op) not in ops:
                         continue
                     if number(right) is not None:
-                        key = (ops[type(op)], round(number(right), 9))
+                        key = (ops[type(op)], same_in_float32(number(right)))
                     elif number(left) is not None:
-                        key = (flip[ops[type(op)]], round(number(left), 9))
+                        key = (flip[ops[type(op)]], same_in_float32(number(left)))
                     else:
                         continue
                     found.setdefault(key, []).append(f"{path.rsplit('/', 1)[-1]}:{first + node.lineno}")
     return found
+
+
+def same_in_float32(value: float) -> float:
+    """A threshold to 7 significant digits: the port's float32 constant and
+    Meta-World's float64 one are the same threshold; 0.069 and 0.07 are not."""
+    return float(f"{value:.7g}")
 
 
 def compare_sources(mw_env, port) -> dict:
