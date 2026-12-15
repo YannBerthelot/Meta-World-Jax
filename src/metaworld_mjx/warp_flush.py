@@ -1,33 +1,35 @@
-"""Flush and barely overlapping faces for MuJoCo Warp, as C MuJoCo keeps them.
+"""Shallow overlaps of curved geoms for MuJoCo Warp, as C MuJoCo finds them.
 
-A deliberate workaround. In the three button-press tasks the button's
-cylinder (radius 0.026) slides between two housing boxes whose faces are
-0.052 apart: zero clearance, no margin. C MuJoCo 4.1, in float64, places
-both at exactly zero clearance and keeps one contact a box at depth 0.
-float32 cannot resolve a zero gap: MuJoCo Warp's GJK on the cylinder's
-curved side stalls about 1.5e-6 m from the origin, above its 1e-6 tolerance,
-so gjk_phase never asks for EPA and the pair is dropped. The same stall
-drops a cylinder resting 1 to 8 micrometres deep in a box (9 of 150 poses
-in tests/test_warp_multiccd.py) where C finds a contact.
+A deliberate workaround. MuJoCo Warp 4.1's float32 GJK on a curved geom (a
+cylinder's side or cap edge, a capsule) can stall 1 to 2.5 micrometres from
+the origin, above its 1e-6 tolerance, so gjk_phase never asks for EPA and the
+pair is dropped: a cylinder resting 1 to 8 micrometres deep in a box gets no
+contact in 9 of 150 poses (tests/test_warp_multiccd.py) where C finds one.
 
 For convex pairs with a curved geom (any pair but box or mesh on box or
 mesh, which GJK resolves on vertices) that Warp is about to drop, this
-searches again with both geoms grown by FLUSH_SKIN (0.1 mm), as
-Warp grows them for a margin: the faces then overlap by the skin, which
-float32 GJK and EPA resolve. Inflating a convex shape adds the skin to
-every depth and keeps the normal, so the depth less the skin is the
-contact's. The pair is kept, as one contact (C 4.1 keeps one for these),
-when that is below float32's rounding of the contact's world coordinates
-(FLUSH_ULPS units in the last place of the largest; 4.8e-7 m at 1 m):
-touching, for all float32 can tell. A pair 1 micrometre apart stays apart.
-Pairs Warp keeps are untouched.
+searches again with both geoms grown by FLUSH_SKIN (0.1 mm), as Warp grows
+them for a margin, and runs GJK and EPA on the grown shapes. Inflating a
+convex shape adds the skin to every depth and keeps the normal, so the depth
+less the skin is the contact's. The pair is kept, as one contact, only when
+it overlaps by more than float32's rounding of the contact's world
+coordinates (FLUSH_ULPS units in the last place of the largest; 4.8e-7 m at
+1 m). Pairs Warp keeps are untouched.
+
+Faces at exactly zero clearance are left as Warp has them (no contact): C,
+in float64, keeps some and drops others. The button-press button between its
+housing boxes: C 4.1 one contact a box at depth 0, Warp none. stick-push's
+thermos cap on the table: C none. A first version kept pairs within the
+rounding of zero too: it gave the button C's contacts (button-press-topdown
+one-step reward gap max 1.4e-2 -> 6.5e-3) but invented the thermos contact
+(stick-push reset gap 1.6e-7 -> 1.1e-3, one-step hand gap 1.3e-5 -> 4.4e-3).
 
 This rebuilds MuJoCo Warp's CCD kernel builder (collision_convex,
 ccd_kernel_builder) from its own source, with insertions checked to match
 exactly once. Applied only on the MuJoCo release it was checked on
 (CHECKED_RELEASES), before Warp has built a convex kernel in the process;
-remove it once MuJoCo Warp resolves flush contacts. First written for
-MuJoCo 3.10 (branch fix/flush-contacts, 02119f2), re-anchored on 4.1.
+remove it once MuJoCo Warp's GJK resolves these. Derived from the 3.10 flush
+patch (branch fix/flush-contacts, 02119f2), re-anchored on 4.1.
 """
 
 from __future__ import annotations
@@ -51,13 +53,12 @@ from mujoco.mjx.third_party.mujoco_warp._src.types import GeomType
 CHECKED_RELEASES = ((4, 1),)
 #: How much each pair grows for the search, metres, far below any geom
 #: (Meta-World's smallest are millimetres). Inflation adds the skin to the
-#: distance exactly, so its size does not change the depth kept. On the
-#: button's housing float32 GJK still stalled 1-2.5e-6 m short of the origin
-#: on 3 of 9 poses with a 1e-5 skin (on 3.10 warp_gjk's intersection test
-#: got past it); 3e-5 and 1e-4 resolve all 9.
+#: distance exactly, so its size does not change the depth kept. With 1e-5,
+#: float32 GJK on the grown shapes still stalled 1-2.5e-6 m short of the
+#: origin on flush faces (3 of 9 button poses); 3e-5 and 1e-4 got past it.
 FLUSH_SKIN = 1e-4
 #: float32 units in the last place, of the contact's largest world
-#: coordinate, within which a pair touches.
+#: coordinate, by which a pair must overlap to be kept.
 FLUSH_ULPS = 4.0
 #: EPA's tolerance on the skinned geoms, metres: opt.ccd_tolerance (1e-6) is
 #: wider than the rounding this rule resolves.
@@ -111,15 +112,16 @@ _SKIN_SEARCH = """    if wp.static(skinned):
             epa_horizon_in[ccdid], wp.static(bool(warn_overflow & OverflowType.EPA_HORIZON)),
             worldid, overflow_out,
           )
-        # The skin off again; a pair within the rounding goes just inside the
-        # gap, as one contact.
+        # The skin off again; kept, as one contact, if it overlaps by more
+        # than the rounding.
         dist += FLUSH_SKIN
         rounding = flush_tolerance(w1 + origin, w2 + origin)
-        if ncollision > 0 and dist < gap + rounding:
-          dist = wp.min(dist, gap - rounding / FLUSH_ULPS)
+        if ncollision > 0 and dist < gap - rounding:
           ncollision = 1
           multiccd_idx = -1
           flushed = True
+        else:
+          dist = gap  # dropped, as Warp would
 
 """
 
@@ -146,7 +148,7 @@ def _convex_kernel_built() -> bool:
 
 
 def patch_warp_flush_contacts() -> bool:
-    """Gives MuJoCo Warp's convex collider C's contacts between flush faces.
+    """Gives MuJoCo Warp's convex collider C's shallow curved contacts.
     Returns whether it holds; False, with a warning, on an unchecked MuJoCo
     release or once Warp has built a convex kernel in this process."""
     global _applied

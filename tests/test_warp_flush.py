@@ -1,15 +1,20 @@
-"""Flush faces touch in MuJoCo Warp as in C MuJoCo (warp_flush.py).
+"""Faces at zero clearance or 1 micrometre apart: no contact C lacks (warp_flush.py).
 
-The button-press tasks' button: a cylinder (radius 0.026) sliding between
-two housing boxes whose faces are 0.052 apart, no margin, at Meta-World's
-coordinates. C MuJoCo 4.1 (float64) finds one point on each box at depth 0;
-MuJoCo Warp 4.1 (float32) finds none without warp_flush. Moved 1 micrometre
-apart, neither side touches in either simulator. (On 3.10, C found about
-five points on the right box only, at 1e-12 m.)
+warp_flush gives MuJoCo Warp the contacts of curved geoms that overlap C's
+way by micrometres (tests/test_warp_multiccd.py, shallow). It must not add
+contacts where faces only touch or stand apart:
 
-Tolerances: depths within 1e-6 m of C's (EPA's tolerance, opt.ccd_tolerance).
-Points are not compared: the contact line is the cylinder's 1.6 cm side, and
-C's and Warp's EPA may stop at any point of it.
+- stick-push-v3's thermos: a cylinder (radius 0.062) whose cap rests on the
+  table at exactly zero clearance. C MuJoCo 4.1 (float64) finds no contact;
+  a rule that kept pairs within float32's rounding of zero gave Warp one,
+  and moved the reset's hand by 1.1 mm.
+- the button-press tasks' button: a cylinder (radius 0.026) between two
+  housing boxes 0.052 apart, moved 1 micrometre off them, and a cylinder's
+  side 1 micrometre from a box's edge: neither simulator touches.
+
+At exactly zero clearance C is not consistent: the button between its
+housing (no gap) gets one contact a box at depth 0 in C 4.1 and none in Warp,
+with or without warp_flush. That difference is left (docs/differences.md).
 """
 
 import jax
@@ -86,16 +91,37 @@ def contacts(apart: float):
     return c_side, warp_side
 
 
-def test_flush_button_touches_its_housing_as_in_c():
-    """Catches flush faces dropped in float32: without warp_flush, Warp 4.1
-    finds no contact in any of these poses, where C finds one a box."""
+#: stick-push-v3's table (tablelink's box) and thermos cylinder, its cap on
+#: the table top (z = 0) at Meta-World's sizes, at a few places on the table.
+THERMOS_XML = """<mujoco><worldbody>
+  <body pos="0 0.6 0"><geom name="table" type="box" pos="0 0 -0.46" size="0.7 0.4 0.46"/></body>
+  <body><freejoint/><geom name="thermos" type="cylinder" size="0.062 0.02"/></body>
+</worldbody></mujoco>"""
+THERMOS_PLACES = [(x, y) for x in (0.0, 0.1, 0.2, 0.3) for y in (0.55, 0.6, 0.7)]
+
+
+def test_cylinder_cap_flush_on_a_table_gets_no_contact_c_lacks():
+    """Catches a rule that keeps pairs within float32's rounding of zero
+    clearance: Warp then touched the thermos to the table, where C does not,
+    and stick-push-v3's reset hand moved 1.1 mm from Meta-World's."""
     assert PATCHES["flush"]
-    c_side, warp_side = contacts(apart=0.0)
-    for c, warp in zip(c_side, warp_side, strict=True):
-        for name in ("left", "right"):
-            assert len(c[name][0]) == 1, name  # the poses do touch
-            assert len(warp[name][0]) == 1, name
-            assert abs(warp[name][0].min() - c[name][0].min()) <= 1e-6
+    model = mujoco.MjModel.from_xml_string(THERMOS_XML)
+    qpos = np.array([[x, y, 0.02, 1, 0, 0, 0] for x, y in THERMOS_PLACES])
+    data = mujoco.MjData(model)
+    c_count = []
+    for q in qpos:
+        data.qpos[:] = q
+        mujoco.mj_forward(model, data)
+        c_count.append(data.ncon)
+    warp_model = mjx.put_model(model, impl="warp")
+    warp_data = mjx.make_data(model, impl="warp", naconmax=16 * len(qpos))
+    batch = jax.vmap(lambda q: warp_data.replace(qpos=q))(
+        jnp.asarray(qpos, jnp.float32)
+    )
+    impl = jax.jit(jax.vmap(lambda d: mjx.forward(warp_model, d)))(batch)._impl
+    n = int(np.asarray(impl.nacon).reshape(-1)[0])
+    np.testing.assert_array_equal(c_count, 0)
+    assert n == 0
 
 
 def test_button_a_micrometre_from_its_housing_does_not_touch():
