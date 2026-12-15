@@ -2,8 +2,9 @@
 
 One job per side, task and seed, run from a pinned clone (--repo, made by
 tools/curves_venv.sh: the commit the jobs record, nothing changed or added,
-the learning venv in it). Each job checks first that the clone is still at
-that commit and unchanged, and refuses to run otherwise. The Meta-World side
+the learning venv in it). Each job runs in --runs (C MuJoCo writes
+MUJOCO_LOG.TXT to the working directory), checks first with git -C that the
+clone is still at that commit and unchanged, and refuses to run otherwise. The Meta-World side
 runs on the CPU (gpu = "none", JAX_PLATFORMS=cpu, single-threaded XLA); the
 metaworld-mjx side on any GPU. Both resume (checkpoint = true: run again,
 tools/curves.py goes on from its last chunk).
@@ -131,15 +132,16 @@ def toml(value) -> str:
 
 
 def job(side: str, task: str, seed: int, size: dict, head: str, args) -> str:
-    stem = f"{args.runs}/{side}-{task}-{seed}"
+    stem, repo = f"{args.runs}/{side}-{task}-{seed}", args.repo
     run = (
-        f".venv/bin/python tools/curves.py --side {side} --task {task}"
-        f" --seed {seed} --steps {args.steps} --out {stem}.jsonl"
+        f"{repo}/.venv/bin/python {repo}/tools/curves.py --side {side}"
+        f" --task {task} --seed {seed} --steps {args.steps} --out {stem}.jsonl"
     )
     log = f"{stem}.log"
+    refuse = f'{{ echo "the clone is not {head}, unchanged" >> {log}; exit 2; }}'
     guard = (
-        f'[ "$(git rev-parse HEAD)" = {head} ] && [ -z "$(git status --porcelain)" ]'
-        f' || {{ echo "the clone is not {head}, unchanged" >> {log}; exit 2; }}'
+        f'[ "$(git -C {repo} rev-parse HEAD)" = {head} ]'
+        f' && [ -z "$(git -C {repo} status --porcelain)" ] || {refuse}'
     )
     command = f'{guard}; {run} >> {log} 2>&1; s=$?; echo "exit $s" >> {log}; exit $s'
     fields = {
@@ -148,7 +150,7 @@ def job(side: str, task: str, seed: int, size: dict, head: str, args) -> str:
         "kind": "learning",
         **({"level": args.level} if args.level else {}),
         "cmd": ["bash", "-c", command],
-        "cwd": args.repo,
+        "cwd": args.runs,
         "env": ENV[side],
         "gpu": "none" if side == "metaworld" else "any",
         "ram_gb": math.ceil(2 * size["rss_gb"] * args.margin) / 2,
@@ -179,8 +181,8 @@ def main() -> None:
     parser.add_argument("--margin", type=float, default=1.5, help="on memory")
     parser.add_argument("--hours-margin", type=float, default=2.0)
     args = parser.parse_args()
-    args.repo = str(Path(args.repo).resolve())
-    if Path(args.runs).resolve().is_relative_to(args.repo):
+    args.repo, args.runs = (str(Path(p).resolve()) for p in (args.repo, args.runs))
+    if Path(args.runs).is_relative_to(args.repo):
         sys.exit("--runs inside the clone would leave it changed")
     head, sizes = pinned(args.repo), pilot_sizes(args.pilot)
     if args.size_from:

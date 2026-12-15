@@ -5,8 +5,9 @@ Contract (its docstring): RAM and VRAM are the largest peak a pilot chunk
 measured times --margin (VRAM with 1 GB more, for the CUDA context and
 Warp), in half GB rounded up; hours are --steps at the slowest pilot rate,
 a chunk after the first, times --hours-margin, rounded up; one job per side,
-task and seed, ids carrying --tag; each job runs in the clone and refuses
-unless it is at the commit read when the files were made, unchanged; a
+task and seed, ids carrying --tag; each job runs in --runs and refuses
+unless the clone (git -C) is at the commit read when the files were made,
+unchanged; a
 clone with changes or added files is refused; stage 2 adds, per task, the
 seeds with 80% power, at most --max-seeds, after those run. Expected values worked by hand below.
 """
@@ -75,22 +76,25 @@ def test_jobs_take_the_pilots_peak_memory_and_slowest_steady_rate(setup, monkeyp
     assert all(j["checkpoint"] and j["env"]["JAX_PLATFORMS"] == "cpu" for j in cpu)
 
 
-def test_a_job_runs_only_in_the_clone_at_its_commit_unchanged(setup, monkeypatch):
-    """Catches a job that would run whatever the clone holds when it starts:
-    the command must refuse once a file there is added, before running."""
+def test_a_job_runs_only_while_the_clone_is_at_its_commit(setup, monkeypatch):
+    """Catches a job that would run whatever the clone holds when it starts,
+    or that checks its working directory instead of the clone: the command,
+    run in --runs, must refuse once a file is added to the clone."""
     tmp_path, clone, head, argv = setup
     monkeypatch.setattr(sys, "argv", [*argv, "--tag", "t", "--tasks", "reach-v3",
                                       "--seeds", "1"])  # fmt: skip
     main()
-    command = jobs(tmp_path)[0][0]["cmd"]
-    assert jobs(tmp_path)[0][0]["cwd"] == str(clone)
-    (clone / "added.py").write_text("")
-    refused = subprocess.run(
-        command, cwd=clone, capture_output=True, text=True, check=False
-    )
+    job, log = jobs(tmp_path)[0][0], tmp_path / "runs" / "metaworld-reach-v3-0.log"
+    assert job["cwd"] == str(tmp_path / "runs")
+    # The clean clone passes: the command goes on to the clone's venv, which
+    # this one lacks (exit 127).
+    subprocess.run(job["cmd"], cwd=job["cwd"], check=False)
+    assert "exit 127" in log.read_text() and "not" not in log.read_text()
+    log.unlink()
+    (clone / "MUJOCO_LOG.TXT").write_text("a warning")
+    refused = subprocess.run(job["cmd"], cwd=job["cwd"], check=False)
     assert refused.returncode == 2
-    log = (tmp_path / "runs" / "metaworld-reach-v3-0.log").read_text()
-    assert f"not {head}" in log and "exit" not in log  # curves.py never ran
+    assert f"not {head}" in log.read_text() and "exit" not in log.read_text()
 
 
 def test_a_clone_with_an_added_file_is_refused(setup, monkeypatch):
