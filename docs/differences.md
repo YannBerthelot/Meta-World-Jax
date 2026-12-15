@@ -92,6 +92,24 @@ Meta-World's. On every check so far the two settings give the same success
 rates, and one step from Meta-World's states gives the same values (from its
 warm start, Newton converges well within 6 iterations).
 
+Warp solves the whole scene at once, not per island: `mujoco/mjx/_src/io.py:275`
+sets `mjDSBL_ISLAND` when mujoco_warp's `ENABLE_ISLANDS` is False, and the port
+inherits that. On C MuJoCo with and without the flag, Meta-World's expert on
+push-v3 gives the same mean return, success count and median steps; 62 of 64
+episodes are bit-identical (`tools/islands.py`).
+
+## Rendering only
+
+door-lock-v3, door-unlock-v3, faucet-open-v3 and faucet-close-v3 place their
+two goal-marker sites differently from Meta-World's: the port moves the marker
+of the goal that is not the task's 10 m away (and puts the other on the goal);
+Meta-World leaves it where the XML puts it (`RENDERING_ONLY_SITES` in
+`tools/model_diff.py`). basketball-v3 and sweep-v3 write their goal into
+`site_pos` of a site compiled in its body's frame, which C MuJoCo never reads;
+the port keeps the compiled offset, and `site_xpos` is Meta-World's
+(`tests/test_goal_sites.py`). No observation, reward or contact reads them, so
+only renders show it.
+
 ## Resets
 
 - **Random draws** follow Meta-World's distributions, including its
