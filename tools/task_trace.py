@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 
 import jax
 import jax.numpy as jnp
@@ -54,6 +55,10 @@ OBS_TOL, VALUE_TOL = 1e-5, 1e-4
 # Two edges are the same threshold when within 1 micrometre of each other.
 EDGE_TOL = 1e-6
 JUMP = 1e-2  # a reward change that survives bisection to 1e-12 is a jump
+# Brackets bisected at once, at most, by default. A steep reward slope splits
+# into ~ its change / JUMP brackets before they shrink below JUMP; past the
+# cap brackets are dropped, counted in each row (brackets_dropped).
+MAX_BRACKETS = 1 << 14
 # Initial values the port keeps in info, under Meta-World's attribute names.
 EXTRAS = {
     "target_to_obj_init": "_target_to_obj_init",
@@ -321,14 +326,25 @@ def changed(c, va, vb) -> bool:
     return (va != vb) if c in FLAGS else abs(va - vb) > JUMP
 
 
-def find_edges(evaluate, points, outs, iterations=40):
+def find_edges(evaluate, points, outs, iterations=40, cap=None):
     """Edges of every channel between neighbouring grid points of a segment,
     bisected together; kept are those still changing at width 2^-40 (jumps,
     not steep slopes). points: (segment index, lam); returns the same with
-    the channel."""
-    brackets = [(c, points[i][0], points[i][1], points[i + 1][1], outs[i][c], outs[i + 1][c])
-                for i in range(len(points) - 1) if points[i][0] == points[i + 1][0]
-                for c in outs[i] if changed(c, outs[i][c], outs[i + 1][c])]
+    the channel, and the brackets' count: the most at one width (peak), and
+    those past ``cap`` (None: no cap), dropped unbisected (dropped), each an
+    edge or a slope never followed to its end."""
+    count = {"peak": 0, "dropped": 0}
+
+    def capped(brackets):
+        count["peak"] = max(count["peak"], len(brackets))
+        if cap is not None and len(brackets) > cap:
+            count["dropped"] += len(brackets) - cap
+            return brackets[:cap]
+        return brackets
+
+    brackets = capped([(c, points[i][0], points[i][1], points[i + 1][1], outs[i][c], outs[i + 1][c])
+                       for i in range(len(points) - 1) if points[i][0] == points[i + 1][0]
+                       for c in outs[i] if changed(c, outs[i][c], outs[i + 1][c])])
     for _ in range(iterations):
         if not brackets:
             break
@@ -340,8 +356,8 @@ def find_edges(evaluate, points, outs, iterations=40):
                 nxt.append((c, k, lo, mid, vlo, m[c]))
             if changed(c, m[c], vhi):
                 nxt.append((c, k, mid, hi, m[c], vhi))
-        brackets = nxt[: 1 << 14]
-    return sorted({(c, k, (lo + hi) / 2) for c, k, lo, hi, _, _ in brackets})
+        brackets = capped(nxt)
+    return sorted({(c, k, (lo + hi) / 2) for c, k, lo, hi, _, _ in brackets}), count
 
 
 # -- one task --------------------------------------------------------------------
@@ -353,9 +369,11 @@ def port_env(task: str):
 
 
 def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed: int,
-               port=None) -> dict:
+               port=None, max_brackets=MAX_BRACKETS) -> dict:
     """Both sides' task code over one task's states; ``port`` replaces the
-    port's environment (a test plants faults in it)."""
+    port's environment (a test plants faults in it). ``brackets_dropped``
+    counts the brackets either side's bisection dropped past
+    ``max_brackets``: when non-zero, the edges are incomplete."""
     env = metaworld_env(task, seed)
     port = port_env(task) if port is None else port
     run_port = port_evaluator(port)
@@ -364,6 +382,7 @@ def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed
     worst, flag_counts = {}, {k: [0, 0] for k in FLAGS}
     disagreements, unmatched, n_states, n_edges, n_segments = [], [], 0, 0, 0
     by_flag, edges_by = {}, {}
+    brackets = {name: {"peak": 0, "dropped": 0} for name in ("metaworld", "port")}
 
     for _ in range(episodes):
         _, values, bases = expert_episode(env, task, steps, every)
@@ -385,9 +404,12 @@ def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed
         states = states_at(points)
         mw, rows = zip(*(metaworld_eval(env, s, values) for s in states))
         mw, pt = list(mw), run_port(list(rows), states, values)
-        found = {name: find_edges(lambda p, name=name: side(p, name), points,
-                                  [channels(o) for o in outs])
-                 for name, outs in (("metaworld", mw), ("port", pt))}
+        found = {}
+        for name, outs in (("metaworld", mw), ("port", pt)):
+            found[name], count = find_edges(lambda p, name=name: side(p, name), points,
+                                            [channels(o) for o in outs], cap=max_brackets)
+            brackets[name] = {"peak": max(brackets[name]["peak"], count["peak"]),
+                              "dropped": brackets[name]["dropped"] + count["dropped"]}
         n_edges += len(found["metaworld"])
         for c, _, _ in found["metaworld"]:
             edges_by[c] = edges_by.get(c, 0) + 1
@@ -427,6 +449,8 @@ def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed
                     k: (round(float(m[k]), 6), round(float(p[k]), 6)) for k in ("reward",) + FLAGS + TERMS})
     return {"task": task, **compare_sources(env, port), "segments": n_segments,
             "states": n_states, "edges_metaworld": n_edges, "edges_by_channel": edges_by,
+            "brackets": brackets, "max_brackets": max_brackets,
+            "brackets_dropped": sum(b["dropped"] for b in brackets.values()),
             "n_unmatched_edges": len(unmatched), "unmatched_edges": unmatched[:30], "gaps": gaps,
             "worst": worst, "flag_counts": flag_counts, "differing_states": by_flag,
             "n_disagreements": len(disagreements), "disagreements": disagreements[:30]}
@@ -435,10 +459,12 @@ def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed
 # -- comparisons in the source ------------------------------------------------
 def comparisons(obj, roots) -> dict:
     """Every comparison against a number in a side's reward and success code:
-    (operator, number) -> source lines, with the number on the right and
-    ``self.NAME`` or a local ``NAME = number`` resolved. Calls are followed
-    into methods and into the packages' functions; asserts are skipped, and
-    Meta-World's reward keeps its "v2" branch."""
+    (operator, number) -> source lines, with the number on the right (see
+    ``number`` for what counts as one). Calls are followed into methods and
+    into the packages' functions; asserts are skipped, and Meta-World's
+    reward keeps its "v2" branch. Not seen: a threshold picked by a branch
+    (``a if c else b``, ``jnp.where``) or computed from a non-constant; the
+    state traces cross those."""
     import ast
     import inspect
     import sys
@@ -447,19 +473,45 @@ def comparisons(obj, roots) -> dict:
     ops = {ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
     flip = {"<": ">", "<=": ">=", ">": "<", ">=": "<="}
     ours = ("metaworld", "metaworld_mjx")
-    local = {}
+    local, scope = {}, {}
+    # Calls that only wrap a number: the port writes float32 constants so.
+    wrappers = {"as_f32", "float32", "float64", "array", "asarray", "float"}
+    arithmetic = {ast.Add: float.__add__, ast.Sub: float.__sub__,
+                  ast.Mult: float.__mul__, ast.Div: float.__truediv__}
+
+    def scalar(v):
+        """A Python, NumPy or JAX number (one element), as a float."""
+        if type(v) in (int, float):
+            return float(v)
+        if isinstance(v, (np.generic, np.ndarray, jax.Array)) and np.size(v) == 1:
+            return float(np.asarray(v).reshape(())) if np.asarray(v).dtype.kind in "iuf" else None
+        return None
 
     def number(node):
+        """The number an expression stands for, if it is a constant: a
+        literal, a local or module name, an attribute of self, of a class or
+        of a module, a number
+        wrapped in as_f32/jnp.float32/np.array..., or arithmetic of these."""
         if isinstance(node, ast.Name):
-            return local.get(node.id)
+            return local.get(node.id, scalar(scope.get(node.id)))
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
             return float(node.value)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
             v = number(node.operand)
             return None if v is None else -v
-        if isinstance(node, ast.Attribute) and getattr(node.value, "id", "") in ("self", "cls"):
-            v = getattr(obj, node.attr, None)
-            return float(v) if type(v) in (int, float) else None
+        if isinstance(node, ast.BinOp) and type(node.op) in arithmetic:
+            a, b = number(node.left), number(node.right)
+            if a is None or b is None or (isinstance(node.op, ast.Div) and b == 0):
+                return None
+            return arithmetic[type(node.op)](a, b)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            # self.X, cls.X, ClassName.X, module.X
+            owner = obj if node.value.id in ("self", "cls") else scope.get(node.value.id)
+            return None if owner is None else scalar(getattr(owner, node.attr, None))
+        if isinstance(node, ast.Call) and len(node.args) == 1:
+            f = node.func
+            name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
+            return number(node.args[0]) if name in wrappers else None
         return None
 
     def definition(item):
@@ -488,6 +540,8 @@ def comparisons(obj, roots) -> dict:
         tree, first, path, names = got
         local.clear()
         names = dict(names)
+        scope.clear()
+        scope.update(names)
         for node in ast.walk(tree):  # imports inside the function
             if isinstance(node, ast.ImportFrom) and node.module:
                 module = __import__(node.module, fromlist=["_"])
@@ -530,13 +584,19 @@ def comparisons(obj, roots) -> dict:
                     if type(op) not in ops:
                         continue
                     if number(right) is not None:
-                        key = (ops[type(op)], round(number(right), 9))
+                        key = (ops[type(op)], same_in_float32(number(right)))
                     elif number(left) is not None:
-                        key = (flip[ops[type(op)]], round(number(left), 9))
+                        key = (flip[ops[type(op)]], same_in_float32(number(left)))
                     else:
                         continue
                     found.setdefault(key, []).append(f"{path.rsplit('/', 1)[-1]}:{first + node.lineno}")
     return found
+
+
+def same_in_float32(value: float) -> float:
+    """A threshold to 7 significant digits: the port's float32 constant and
+    Meta-World's float64 one are the same threshold; 0.069 and 0.07 are not."""
+    return float(f"{value:.7g}")
 
 
 def compare_sources(mw_env, port) -> dict:
@@ -607,6 +667,20 @@ def trace_draws(task: str, n: int, seed: int, frozen: int = 200) -> dict:
     return out
 
 
+def finished_tasks(path: str | None) -> set[str]:
+    """The tasks whose rows ``path`` holds already, so that a restarted run
+    resumes after them; a last row cut short by the stop is removed."""
+    if not path or not os.path.exists(path):
+        return set()
+    with open(path) as handle:
+        text = handle.read()
+    whole = text[: text.rfind("\n") + 1]
+    if whole != text:
+        with open(path, "w") as handle:
+            handle.write(whole)
+    return {json.loads(line)["task"] for line in whole.splitlines() if line}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--task", nargs="+", required=True)
@@ -617,10 +691,19 @@ def main() -> None:
     parser.add_argument("--resets", type=int, default=0)
     parser.add_argument("--draws", type=int, default=0)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--max-brackets", type=int, default=MAX_BRACKETS)
     parser.add_argument("--out")
     args = parser.parse_args()
+    done = finished_tasks(args.out)
     for task in args.task:
-        row = trace_task(task, args.episodes, args.steps, args.every, args.grid, args.seed)
+        if task in done:
+            print(f"{task}: in {args.out} already", flush=True)
+            continue
+        row = trace_task(task, args.episodes, args.steps, args.every, args.grid, args.seed,
+                         max_brackets=args.max_brackets)
+        if row["brackets_dropped"]:
+            print(f"WARNING {task}: {row['brackets_dropped']} brackets dropped past "
+                  f"{args.max_brackets} ({row['brackets']}): edges incomplete", flush=True)
         if args.resets:
             row |= trace_resets(task, args.resets, args.seed)
         if args.draws:
