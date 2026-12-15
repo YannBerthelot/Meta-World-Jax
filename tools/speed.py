@@ -5,15 +5,24 @@ Both sides take uniform random actions in [-1, 1] on Meta-World's MT1 task
 at its reset) and start a new episode when one ends, as training does. No
 task terminates and every episode is truncated at 500 steps, so all
 environments of a batch end together; --steps is a whole number of
-episodes, so each side pays its reset (50 steps of hand settling) once per
-500 steps, as in training.
+episodes, so each side resets once per 500 steps, as in training, and the
+rate counts its resets. They are not the same work on both sides.
+Meta-World's reset() runs the task's reset_model twice (its own call, then
+Gymnasium's MujocoEnv.reset), each settling the hand for 50 control steps
+(_reset_hand): over 1000 steps, 2 resets, 4 reset_model calls and 1,200
+do_simulation calls (counted on reach-v3, handle-press-v3, box-close-v3).
+metaworld-mjx settles the hand once a reset (hand_reset_steps, 50 control
+steps), twice on the tasks that take Meta-World's double reset
+(_uses_metaworld_double_reset: door-lock, door-unlock, disassemble,
+handle-press, handle-pull, peg-unplug-side): 1,100 control steps over 1000
+steps, 1,200 on those (and box-close-v3 one more a reset).
 
 metaworld-mjx runs, on the default JAX device, a jitted scan of a vmapped
 step over each episode, followed by a vmapped reset onto a goal drawn from
 the same 50 (tools/curves.py's metaworld_goals). MuJoCo Warp gives all the
-worlds one contact buffer: naconmax is 64 slots a world
-(same_policy.CONTACTS_PER_WORLD), at least make()'s 2000. Compilation and
-one warm-up run are timed apart and left out of the rate.
+worlds one contact buffer: naconmax is same_policy.CONTACTS_PER_WORLD slots
+a world, at least make()'s 2000. Compilation and one warm-up run are timed
+apart and left out of the rate.
 
 Meta-World runs its own MT1 environment (Meta-World/MT1, which make_mt_envs
 builds) in Gymnasium's vector environments, with Meta-World's same-step
