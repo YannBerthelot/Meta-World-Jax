@@ -167,3 +167,23 @@ def test_stage_two_adds_the_seeds_80_percent_power_asks_for_up_to_the_cap(
     for side in jobs(tmp_path):
         assert sorted(int(j["id"][-2:]) for j in side) == list(range(4, 30))
         assert all("reach-v3" in j["id"] for j in side)
+
+
+def test_packed_gpu_jobs_name_their_seed_range_and_size_for_all_their_seeds(
+    setup, monkeypatch
+):
+    """Catches a packed job sized for one seed (it would be killed at its
+    memory or hour cap), the CPU side packed (Python-stepped envs refuse the
+    seed hook), or two jobs sharing an id (labd never reuses one)."""
+    tmp_path, _, _, argv = setup
+    monkeypatch.setattr(sys, "argv", [*argv, "--tag", "t", "--tasks", "reach-v3",
+                                      "--seeds", "5", "--seeds-per-job", "5"])  # fmt: skip
+    main()
+
+    cpu, gpu = jobs(tmp_path)
+    assert len(cpu) == 5 and len(gpu) == 1
+    assert gpu[0]["id"].endswith("metaworld-mjx-reach-v3-s00-04")
+    # Per seed 2 GB x 5 = 10, (10 + 1) x 1.5 = 16.5; 5 seeds x 1M x 0.01 s =
+    # 13.9 h, x 2 = 27.8, up to 28.
+    assert (gpu[0]["vram_gb"], gpu[0]["max_hours"]) == (16.5, 28)
+    assert "--seed 0 1 2 3 4" in gpu[0]["cmd"][-1]
