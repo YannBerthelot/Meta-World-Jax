@@ -38,6 +38,22 @@ class SawyerXYZConfig:
     solver_iterations: int = 6
     ls_iterations: int = 6
     zero_geom_margins: bool = False
+    # MuJoCo Warp's deterministic mode (DeterminismType.ALL): contacts sorted,
+    # constraint rows in canonical order, reductions without float atomics, so
+    # that a run on a GPU repeats bit for bit. About 1.5x the step time on an
+    # L40S in a pilot (push-v3, 16 and 1,024 worlds). Off by default: GPU runs
+    # then differ from run to run (docs/differences.md). Warp only.
+    deterministic: bool = False
+
+
+def _deterministic(model: mjx.Model) -> mjx.Model:
+    """``model`` with MuJoCo Warp's every determinism feature on."""
+    from mujoco.mjx.third_party.mujoco_warp._src.types import DeterminismType
+
+    if not hasattr(model.opt._impl, "deterministic"):
+        raise ValueError("deterministic=True needs impl='warp' (MuJoCo Warp 4.1).")
+    impl = model.opt._impl.replace(deterministic=int(DeterminismType.ALL))
+    return model.replace(opt=model.opt.replace(_impl=impl))
 
 
 class SawyerXYZEnv(abc.ABC):
@@ -61,6 +77,8 @@ class SawyerXYZEnv(abc.ABC):
         )
         self._reset_mocap_welds(self._mj_model)
         self._mjx_model = mjx.put_model(self._mj_model, impl=self.config.impl)
+        if self.config.deterministic:
+            self._mjx_model = _deterministic(self._mjx_model)
         self._static_geoms = mjx_env.StaticGeoms(self._mj_model)
         # C MuJoCo places a site compiled at its body's frame (or inertial
         # frame) at that frame, whatever site_pos says (site_sameframe);
