@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import jax
 import jax.numpy as jnp
-from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
@@ -29,6 +26,7 @@ class SawyerSoccerEnvV3(SawyerXYZEnv):
         super().__init__(config)
         self._ball_body_id = mjx_env.body_id(self._mj_model, "soccer_ball")
         self._goal_body_id = mjx_env.body_id(self._mj_model, "goal_whole")
+        self._goal_site_id = mjx_env.site_id(self._mj_model, "goal")
         self._ball_geom_id = mjx_env.geom_id(self._mj_model, "objGeom")
         self._obj_z = jnp.array(0.03, dtype=jnp.float32)
 
@@ -74,7 +72,9 @@ class SawyerSoccerEnvV3(SawyerXYZEnv):
 
     def apply_reset_state(self, model, data, reset_state):
         body_pos = model.body_pos.at[self._goal_body_id].set(reset_state["goal_body_pos"])
-        model = model.replace(body_pos=body_pos)
+        # Meta-World also writes the goal into the goal site (model.site("goal").pos).
+        site_pos = model.site_pos.at[self._goal_site_id].set(reset_state["goal_pos"])
+        model = model.replace(body_pos=body_pos, site_pos=site_pos)
         data = set_free_joint_xyz(
             data, self._obj_qposadr, self._obj_qveladr, reset_state["obj_init_pos"], ndim=3
         )
