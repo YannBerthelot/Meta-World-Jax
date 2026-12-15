@@ -3,9 +3,8 @@
 Along Meta-World's scripted expert (fully observable, a frozen reset vector
 per episode, as one_step.py), every --every steps the state's configuration
 (joint positions and the mocap target) is given to both simulators, which
-run collision detection on it: C MuJoCo on Meta-World's model with its geom
-margins zeroed (MuJoCo Warp refuses margins here, docs/differences.md), and
-MuJoCo Warp through metaworld-mjx, reset from the same vector. Contacts are
+run collision detection on it: C MuJoCo on Meta-World's model, and MuJoCo
+Warp through metaworld-mjx, reset from the same vector. Contacts are
 grouped by geom pair, and each pair that touches on either side gets a row:
 
 - states where it touches in C, in Warp, and in only one of them;
@@ -93,7 +92,6 @@ def audit(task: str, episodes: int, steps: int, every: int, seed: int) -> list[d
         # Meta-World's reset moves bodies in its model (shelves, pegs): copy it
         # now, so C sees this episode's layout.
         c_model = copy.deepcopy(env.model)
-        c_model.geom_margin[:] = 0.0
         c_data = mujoco.MjData(c_model)
         state = reset(jax.random.key(0), jnp.asarray(rand_vec))
         for t in range(steps):

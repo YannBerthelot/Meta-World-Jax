@@ -7,7 +7,9 @@ contacts. This tool runs Meta-World's scripted expert in --worlds worlds for
 --steps steps, with room to spare, and records the most contacts any one world
 held (counted from the buffer's world tags), the most the whole batch held,
 and the most constraint rows any world used. Counts are read after each
-environment step, that is after its last physics substep.
+environment step, that is after its last physics substep. ``--policy random``
+draws uniform actions in [-1, 1] instead, as an agent early in training acts:
+it presses the arm into the table and the walls, where the expert does not.
 
     python tools/warp_room.py --task pick-place-v3 --worlds 8 --out rows.jsonl
 """
@@ -28,7 +30,7 @@ from same_policy import _commit, _environment
 MEASURE_CONTACTS_PER_WORLD = 512
 
 
-def measure(task: str, worlds: int, steps: int, seed: int) -> dict:
+def measure(task: str, worlds: int, steps: int, seed: int, policy: str) -> dict:
     import metaworld.policies as policies
 
     from metaworld_mjx import make
@@ -41,7 +43,8 @@ def measure(task: str, worlds: int, steps: int, seed: int) -> dict:
     env = make(task, config=config)
     reset = jax.jit(jax.vmap(env.reset))
     step = jax.jit(jax.vmap(env.step))
-    policy = policies.ENV_POLICY_MAP[task]()
+    expert = policies.ENV_POLICY_MAP[task]()
+    uniform = np.random.default_rng(seed)
     state = reset(jax.random.split(jax.random.key(seed), worlds))
 
     def used(state) -> tuple[int, int, int]:
@@ -55,8 +58,12 @@ def measure(task: str, worlds: int, steps: int, seed: int) -> dict:
 
     most_world, most_total, most_rows = used(state)
     for _ in range(steps):
-        obs = np.asarray(state.obs, dtype=np.float64)
-        actions = np.stack([policy.get_action(o) for o in obs]).astype(np.float32)
+        if policy == "random":
+            actions = uniform.uniform(-1.0, 1.0, (worlds, 4)).astype(np.float32)
+        else:
+            obs = np.asarray(state.obs, dtype=np.float64)
+            actions = np.stack([expert.get_action(o) for o in obs])
+            actions = actions.astype(np.float32)
         state = step(state, jnp.asarray(actions))
         world, total, rows = used(state)
         most_world = max(most_world, world)
@@ -68,6 +75,7 @@ def measure(task: str, worlds: int, steps: int, seed: int) -> dict:
         "worlds": worlds,
         "steps": steps,
         "seed": seed,
+        "policy": policy,
         **_environment(),
         "contacts_per_world_max": most_world,
         "contacts_total_max": most_total,
@@ -83,10 +91,13 @@ def main() -> None:
     parser.add_argument("--worlds", type=int, default=8)
     parser.add_argument("--steps", type=int, default=500)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--policy", choices=["expert", "random"], default="expert")
     parser.add_argument("--out", help="append one JSON line per task")
     arguments = parser.parse_args()
     for task in arguments.task:
-        row = measure(task, arguments.worlds, arguments.steps, arguments.seed)
+        row = measure(
+            task, arguments.worlds, arguments.steps, arguments.seed, arguments.policy
+        )
         print(
             f"{task:28s} contacts per world {row['contacts_per_world_max']:3d}"
             f"  batch of {row['worlds']} {row['contacts_total_max']:4d}"

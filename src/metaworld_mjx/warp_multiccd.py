@@ -14,10 +14,15 @@ box pad holds a cylindrical puck 5.5 mm deeper (docs/differences.md).
 This rebuilds Warp's CCD kernel builder (collision_convex.ccd_kernel_builder)
 from its own source with three insertions, checked to match exactly once,
 which run the search after the first contact. The pairs are those for which
-C runs it with native CCD on, as Meta-World ships: not box or mesh on box or
-mesh, and no sphere or ellipsoid. Applied only on the MuJoCo release it was
-checked on (CHECKED_RELEASES), and only before Warp has built a convex
-kernel in the process; remove it once MuJoCo Warp follows C.
+C runs it with native CCD on, as Meta-World ships: no sphere or ellipsoid,
+and a box or mesh on a box or mesh only when the pair has a margin. Without
+one, C clips those to a polygon, as Warp does; with one, C's maxContacts
+returns 1 ("single pass not supported for margins") and the search runs,
+where Warp's EPA keeps one contact ("multicontact not supported for margin",
+collision_gjk.py, epa_phase). A box on a box is C's mjc_BoxBox, never this
+search. Applied only on the MuJoCo release it was checked on
+(CHECKED_RELEASES), and only before Warp has built a convex kernel in the
+process; remove it once MuJoCo Warp follows C.
 """
 
 from __future__ import annotations
@@ -176,19 +181,29 @@ def perturbed_contacts(
 
 
 def searches_pair(geomtype1: int, geomtype2: int, use_multiccd: bool) -> bool:
-    """Whether C MuJoCo 3.10, native CCD on, runs the search for this pair."""
-    polytopes = (GeomType.BOX, GeomType.MESH)
+    """Whether C MuJoCo 3.10, native CCD on, can run the search for this pair
+    (for a box or mesh on a box or mesh, only with a margin: needs_margin)."""
     smooth = (GeomType.SPHERE, GeomType.ELLIPSOID)
-    if geomtype1 in polytopes and geomtype2 in polytopes:
-        return False  # C clips these to a polygon, as Warp does
+    if geomtype1 == GeomType.BOX and geomtype2 == GeomType.BOX:
+        return False  # C: mjc_BoxBox
     return use_multiccd and geomtype1 not in smooth and geomtype2 not in smooth
+
+
+def needs_margin(geomtype1: int, geomtype2: int) -> bool:
+    """Whether C searches this pair only when it has a margin (C 3.10,
+    engine_collision_convex.c, maxContacts and mjc_Convex)."""
+    polytopes = (GeomType.BOX, GeomType.MESH)
+    return geomtype1 in polytopes and geomtype2 in polytopes
 
 
 # (anchor in ccd_kernel_builder's source, text inserted after it)
 _INSERTIONS = (
     (
         '  """Kernel builder for non-heightfield CCD collisions (no hfield args)."""\n',
-        "  search = searches_pair(geomtype1, geomtype2, use_multiccd)\n",
+        (
+            "  search = searches_pair(geomtype1, geomtype2, use_multiccd)\n"
+            "  search_any_margin = not needs_margin(geomtype1, geomtype2)\n"
+        ),
     ),
     # The search starts from the geoms as given: gjk_phase reshapes capsules.
     (
@@ -199,7 +214,8 @@ _INSERTIONS = (
         "      nactive += active\n",
         """
     if wp.static(search):
-      if ncollision == 1 and pairid[1] == -1:
+      searched = wp.static(search_any_margin) or margin > 0.0
+      if ncollision == 1 and pairid[1] == -1 and searched:
         nactive += perturbed_contacts(
           opt_ccd_tolerance[worldid % opt_ccd_tolerance.shape[0]], cutoff,
           gjk_iterations, epa_iterations, geomgeomid, naccdmax_in, naconmax_in,
@@ -255,7 +271,11 @@ def patch_warp_convex_search() -> bool:
     # Warp reads a kernel's source through inspect, which reads linecache.
     linecache.cache[filename] = (len(source), None, source.splitlines(True), filename)
     namespace = dict(vars(collision_convex))
-    namespace.update(searches_pair=searches_pair, perturbed_contacts=perturbed_contacts)
+    namespace.update(
+        searches_pair=searches_pair,
+        needs_margin=needs_margin,
+        perturbed_contacts=perturbed_contacts,
+    )
     exec(compile(source, filename, "exec"), namespace)
     collision_convex.ccd_kernel_builder = namespace[name]
     _applied = True

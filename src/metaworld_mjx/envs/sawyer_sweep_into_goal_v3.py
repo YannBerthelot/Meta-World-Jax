@@ -69,7 +69,11 @@ class SawyerSweepIntoGoalEnvV3(SawyerXYZEnv):
 
     def sample_reset_state(self, rng):
         low, high = self.random_reset_bounds()
-        vec, _ = sample_hstack_rand_vec(rng, low, high, min_xy_dist=0.15)
+        # Meta-World keeps the object 0.15 from the fixed goal (0, 0.84), not
+        # from the drawn one (sawyer_sweep_into_goal_v3.py:103, 109).
+        vec, _ = sample_hstack_rand_vec(
+            rng, low, high, min_xy_dist=0.15, reference_xy=as_f32([0.0, 0.84])
+        )
         return self.reset_state_from_rand_vec(vec)
 
     def apply_reset_state(self, model, data, reset_state):
