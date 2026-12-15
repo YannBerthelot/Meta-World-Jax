@@ -115,10 +115,11 @@ warm start, Newton converges well within 6 iterations).
   the start (`tools/reset_sequence.py`, C MuJoCo, 64 draws): the box tilts or
   knocks box-close's lid, the peg knocks disassemble's nut, the door stops
   the hand on door-lock and door-unlock, the handle stops the gripper on the
-  four handle tasks, the box sets peg-unplug-side's plug spinning. The port
-  settles those tasks as the second call does, from mj_resetData's defaults;
-  the first call's settle leaves nothing (in C, skipping it changes no reset)
-  and is skipped. Where something is knocked, float32 Warp knocks it a little
+  four handle tasks, the box sets peg-unplug-side's plug spinning; on the
+  other 41 one call or two give the same start, to 2.2e-4. The port settles
+  every task as the second call does, from mj_resetData's defaults; the first
+  call's settle leaves nothing (in C, skipping it changes no reset) and is
+  skipped. Where something is knocked, float32 Warp knocks it a little
   differently: disassemble's nut up to 0.9 in its quaternion, box-close's lid
   up to 4.5e-3, peg-unplug-side's plug spin by a median 0.01 rad/s and, in
   one or two draws of 64, by 9 to 50 rad/s depending on the CPU (Meta-World's

@@ -20,9 +20,6 @@ class SawyerPegUnplugSideEnvV3(SawyerXYZEnv):
         self._box_body_id = mjx_env.body_id(self._mj_model, "box")
         self._goal_site_id = mjx_env.site_id(self._mj_model, "goal")
 
-    def _uses_metaworld_double_reset(self) -> bool:
-        return True
-
     @property
     def xml_path(self):
         return sawyer_xml_path("sawyer_peg_unplug_side.xml")

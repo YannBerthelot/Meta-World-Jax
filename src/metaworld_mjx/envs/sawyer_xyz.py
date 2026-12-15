@@ -301,10 +301,6 @@ class SawyerXYZEnv(abc.ABC):
         del model, data
         return reset_state["goal_pos"]
 
-    def _uses_metaworld_double_reset(self) -> bool:
-        """MetaWorld ``reset()`` calls ``reset_model``, ``mj_resetData``, ``reset_model``."""
-        return False
-
     def reset(
         self,
         rng: jax.Array,
@@ -326,18 +322,17 @@ class SawyerXYZEnv(abc.ABC):
             naconmax=self.config.naconmax,
             njmax=self.config.njmax,
         )
-        model = self._mjx_model
-        if self._uses_metaworld_double_reset():
-            # mj_resetData between the two reset_model calls (gymnasium's
-            # mujoco_env.py:180) keeps the model's edits but returns the data
-            # to its defaults: qpos0, zero velocities, controls, warm start and
-            # time, the mocap at the model's pose. That is ``data`` as made.
-            # Of the first call only the model edits remain: in C MuJoCo,
-            # Meta-World's resets are bitwise the same with its hand settle
-            # skipped (50 tasks, 64 reset vectors each), so it is skipped here.
-            # The edits must therefore depend on the reset state alone.
-            model, _ = self.apply_reset_state(model, data, reset_state)
-            data = self._static_geoms.refresh(model, data)
+        # Meta-World's reset runs reset_model, mj_resetData, reset_model
+        # (sawyer_xyz_env.py:677, gymnasium's mujoco_env.py:180-182): the
+        # second call settles the hand with the bodies the first call moved,
+        # from mj_resetData's data (qpos0, zero velocities, controls, warm
+        # start and time, the mocap at the model's pose: ``data`` as made).
+        # Of the first call only the model edits remain: in C MuJoCo,
+        # Meta-World's resets are bitwise the same with its hand settle
+        # skipped (50 tasks, 64 reset vectors each), so it is skipped here.
+        # The edits must therefore depend on the reset state alone.
+        model, _ = self.apply_reset_state(self._mjx_model, data, reset_state)
+        data = self._static_geoms.refresh(model, data)
         data, init_tcp = self._settle_hand(model, data)
         init_left_pad = data.xpos[self._leftpad_body_id]
         init_right_pad = data.xpos[self._rightpad_body_id]
