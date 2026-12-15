@@ -57,8 +57,9 @@ ENV = {
         "JAX_PLATFORMS": "cpu",
         "CUDA_VISIBLE_DEVICES": "",
         "OMP_NUM_THREADS": "1",
-        "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false"
-        " intra_op_parallelism_threads=1",
+        # PJRT_NPROC sizes XLA's CPU thread pools (xla/pjrt/utils.cc).
+        "PJRT_NPROC": "1",
+        "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false",
     },
     "metaworld-mjx": {
         "JAX_PLATFORMS": "cuda,cpu",
