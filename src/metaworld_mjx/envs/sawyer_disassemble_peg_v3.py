@@ -19,16 +19,6 @@ from metaworld_mjx.utils import reward as reward_utils
 class SawyerNutDisassembleEnvV3(SawyerNutAssemblyEnvV3):
     """Lift a nut off a peg."""
 
-    def _uses_metaworld_double_reset(self) -> bool:
-        # Meta-World's reset runs reset_model, mj_resetData, reset_model
-        # (sawyer_xyz_env.py:677-678, gymnasium's mujoco_env.py:180-182). The
-        # second hand reset (sawyer_disassemble_peg_v3.py:117) runs with the
-        # nut back at its model position and the peg already where the first
-        # call moved it (:130); where the two overlap, about 38% of resets,
-        # the peg knocks the nut, and _set_obj_xyz (:133) puts back only its
-        # position, so the episode starts with the nut turned.
-        return True
-
     def hand_init_pos(self) -> jax.Array:
         return as_f32([0.0, 0.4, 0.2])
 
