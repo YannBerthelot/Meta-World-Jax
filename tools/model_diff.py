@@ -54,7 +54,7 @@ NATIVECCD = int(mujoco.mjtDisableBit.mjDSBL_NATIVECCD)
 ISLAND = int(mujoco.mjtDisableBit.mjDSBL_ISLAND)
 #: MuJoCo Warp's print when the solver stops at its iteration limit, which the
 #: port switches off (it runs 6 iterations on purpose); no physics reads it.
-from mujoco.mjx.third_party.mujoco_warp._src.types import OverflowType  # noqa: E402
+from mujoco.mjx.third_party.mujoco_warp._src.types import OverflowType
 
 ITERATIONS_WARNING = int(OverflowType.ITERATIONS)
 #: The port's documented changes to Meta-World's model (docs/differences.md):
