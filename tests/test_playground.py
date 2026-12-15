@@ -1,6 +1,6 @@
 """PlaygroundTask presents MT1's tasks as Meta-World's "Meta-World/MT1" does.
 
-The contract, read in Meta-World 3.0.0 (metaworld/__init__.py,
+The contract, read in Meta-World 3.1.2 (metaworld/__init__.py,
 wrappers.py, sawyer_xyz_env.py): every reset draws a goal from the
 benchmark's 50 (RandomTaskSelectWrapper); episodes never terminate during
 training and are truncated at 500 steps (TimeLimit, max_path_length); the

@@ -4,7 +4,9 @@ The same agent (Ajax's, default settings) trains on one MT1 task, on one side:
 
 * "metaworld": Meta-World's own Gymnasium environment,
   ``gymnasium.make("Meta-World/MT1", env_name=TASK, seed=SEED)``, on C MuJoCo,
-  stepped in Python (Ajax's GymnasiumEnv), the agent on the CPU;
+  stepped in Python (Ajax's GymnasiumEnv), the agent on the CPU; under
+  ModelFields, a layer that changes no step but lets Ajax's checkpoint save
+  the bodies a reset moves;
 * "metaworld-mjx": metaworld_mjx.playground.PlaygroundTask on MuJoCo Warp,
   compiled with the agent, over the same 50 goals (Meta-World's
   ``MT1(TASK, seed=SEED)``): seed SEED of one side is paired with seed SEED
@@ -16,16 +18,26 @@ plays --eval-episodes fresh 500-step episodes, each on a goal drawn from the
 same 50: a record keeps their mean return and their success rate, an episode
 succeeding when Meta-World's success flag is set at one of its steps (what
 Meta-World's evaluation() counts: it ends an episode at its first success).
-No evaluation stops training at SAC's learning_starts.
+The return, unlike that evaluation's, is summed over all 500 steps, also
+after a success: evaluation() sums up to the first success, so its returns
+are not these. No evaluation stops training at SAC's learning_starts.
+
+The runs use their own venv (tools/curves_venv.sh): Ajax's gymnax caps jax
+below 0.12 and gymnasium below 1.4, so it runs jax 0.11.2 and gymnasium
+1.3.0 where metaworld-mjx's lock has 0.12.1 and 1.4.0, the physics packages
+at the lock's versions. Every record holds the versions it ran on.
 
 The run trains in chunks of --chunk steps (Ajax's split-run contract: a run
 checkpointed, restored and resumed is the run never interrupted). After each
 chunk the state goes to OUT.ckpt/ and the chunk's record to OUT.chunks.jsonl.
 The same command run again after an interruption goes on from the last chunk
-saved. Once --steps are reached it appends the run's record to OUT and
-removes the checkpoints; a run OUT already holds is not run again. Runs at
-the same time need OUTs of their own. --max-chunks N stops after N chunks
-with exit code 3, "run the same command again" (labd's resume_exit).
+saved; a last line cut short (a kill during its write) is dropped, and its
+chunk runs again. Once --steps are reached it appends the run's record to
+OUT and removes the checkpoints; a run OUT already holds is not run again.
+Runs at the same time need OUTs of their own. --max-chunks N stops after N
+chunks with exit code 3, "run the same command again" (labd's resume_exit).
+Each chunk's record also holds its CPU time, the cores it used on average
+(cores_used), its threads and the CPUs it was allowed.
 
     python tools/curves.py --side metaworld --task reach-v3 --seed 0 \\
         --steps 1000000 --out curves/metaworld-reach-v3-0.jsonl
@@ -33,6 +45,7 @@ with exit code 3, "run the same command again" (labd's resume_exit).
 
 import argparse
 import json
+import os
 import pathlib
 import pickle
 import resource
@@ -41,6 +54,7 @@ import subprocess
 import sys
 import time
 
+import gymnasium
 import numpy as np
 
 from checkout import committed
@@ -62,7 +76,6 @@ def metaworld_goals(task: str, seed: int) -> list:
 
 
 def metaworld_env(task: str, seed: int):
-    import gymnasium
     import metaworld  # noqa: F401 -- registers Meta-World/MT1
 
     return gymnasium.make(
@@ -70,16 +83,40 @@ def metaworld_env(task: str, seed: int):
     )
 
 
+class ModelFields(gymnasium.Wrapper):
+    """Meta-World's MT1 environment, holding the model fields its resets
+    write as arrays of its own: ``body_pos`` (door-open's door, drawer-open's
+    drawer, button-press-topdown's box, peg-insert-side's box, the windows)
+    and ``site_pos`` (the goals). They are views of the MjModel. Ajax's
+    Gymnasium checkpoint saves the arrays of every layer of a copy and writes
+    them back in place, but no model field: without this layer a copy rebuilt
+    in a new process keeps the bodies of the reset that built it, not those
+    of the episode it resumes. Steps and resets are Meta-World's own."""
+
+    def __init__(self, env: gymnasium.Env):
+        super().__init__(env)
+        model = env.unwrapped.model
+        self.body_pos, self.site_pos = model.body_pos, model.site_pos
+
+
+def _metaworld_with_model_fields(**kwargs) -> gymnasium.Env:
+    import metaworld  # noqa: F401 -- registers Meta-World/MT1
+
+    return ModelFields(gymnasium.make("Meta-World/MT1", **kwargs))
+
+
+# What the "metaworld" side trains on: "Meta-World/MT1" under ModelFields.
+TRAINING_ID = "metaworld-mjx-curves/MT1"
+if TRAINING_ID not in gymnasium.registry:
+    gymnasium.register(TRAINING_ID, entry_point=_metaworld_with_model_fields)
+
+
 def training_env(side: str, task: str, seed: int):
     if side == "metaworld":
-        import metaworld  # noqa: F401 -- registers Meta-World/MT1
         from ajax.environments.gymnasium import GymnasiumEnv
 
         return GymnasiumEnv(
-            "Meta-World/MT1",
-            env_name=task,
-            seed=seed,
-            max_episode_steps=EPISODE_STEPS,
+            TRAINING_ID, env_name=task, seed=seed, max_episode_steps=EPISODE_STEPS
         )
     from metaworld_mjx.playground import PlaygroundTask
 
@@ -87,16 +124,14 @@ def training_env(side: str, task: str, seed: int):
 
 
 def seed_policy(agent, state):
-    """The policy of a train call's one seed, as Ajax's agent.policy builds
-    it. MuJoCo Warp keeps its contact buffers once for every environment and
-    seed, without the seeds' axis: those leaves stay whole (agent.policy
-    indexes every leaf, which fails on them)."""
-    import jax
-    from ajax.policy import Policy
-
-    seeds = jax.tree.leaves(state.rng)[0].shape[0]
-    one = jax.tree.map(lambda x: x[0] if x.shape[:1] == (seeds,) else x, state)
-    return Policy(agent.policy_parts(), one)
+    """The policy of a train call's one seed: Ajax's agent.policy, on the
+    state without the environment's, which a policy does not read. There
+    MuJoCo Warp keeps its contact buffers once for every environment and
+    seed, without the seeds' axis, and agent.policy indexes every leaf on
+    it; telling those leaves apart by shape would take a buffer whose first
+    length is the seed count for a seed axis."""
+    collector = state.collector_state.replace(_env_state=None)
+    return agent.policy(state.replace(collector_state=collector), 0)
 
 
 def episode_seed(seed: int, step: int, episode: int) -> int:
@@ -168,10 +203,25 @@ def mjx_evaluation(agent, env, seed: int, episodes: int):
     return evaluate
 
 
-def commit(module) -> str:
-    """The git commit module (Ajax) was loaded from, "-dirty" if its tracked
-    files changed since; its version outside a git checkout. This
-    checkout's own commit is checkout.committed's."""
+def commit(module, name: str) -> str:
+    """The commit distribution ``name`` (module) was loaded from: the one the
+    installer recorded for an install from git (direct_url.json: Ajax in the
+    learning venv); for an editable install or a source tree, its git
+    checkout's, "-dirty" if any file there changed or was added since (git
+    describe --dirty misses added files); else its version. A venv inside
+    a clone is in that clone's git folder: only an editable install's
+    checkout is the package's."""
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    try:
+        found = distribution(name)
+        url = json.loads(found.read_text("direct_url.json") or "{}")
+    except PackageNotFoundError:
+        found, url = None, {"dir_info": {"editable": True}}
+    if "vcs_info" in url:
+        return url["vcs_info"]["commit_id"]
+    if found is not None and not url.get("dir_info", {}).get("editable"):
+        return found.version
     folder = pathlib.Path(module.__file__).resolve().parent
 
     def git(*arguments: str) -> subprocess.CompletedProcess:
@@ -180,18 +230,19 @@ def commit(module) -> str:
 
     head = git("rev-parse", "HEAD")
     if head.returncode:
-        return getattr(module, "__version__", "unknown")
-    dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
+        return "unknown"
+    dirty = git("status", "--porcelain").stdout.strip()
     return head.stdout.strip() + ("-dirty" if dirty else "")
 
 
-def provenance(metaworld_mjx: str) -> dict:
-    """Where a chunk ran: host, device, commits (metaworld_mjx's, taken at the
-    run's start) and versions."""
+def provenance() -> dict:
+    """Where a chunk ran: host, device, commits and versions."""
     from importlib.metadata import version
 
     import ajax
     import jax
+
+    import metaworld_mjx
 
     device = jax.devices()[0]
     cpuinfo = pathlib.Path("/proc/cpuinfo")
@@ -201,8 +252,8 @@ def provenance(metaworld_mjx: str) -> dict:
         "host": socket.gethostname(),
         "device": f"{device.platform}:{device.device_kind}",
         "cpu": names[0] if names else "",
-        "metaworld_mjx": metaworld_mjx,
-        "ajax": commit(ajax),
+        "metaworld_mjx": commit(metaworld_mjx, "metaworld-mjx"),
+        "ajax": commit(ajax, "ajax-rl"),
         "versions": {
             p: version(p)
             for p in ("jax", "mujoco", "metaworld", "gymnasium", "warp-lang")
@@ -220,6 +271,40 @@ def peak_memory() -> dict:
     return {"rss_gb": round(rss, 3), "device_peak_gb": round(device, 3)}
 
 
+def cpu_seconds() -> float:
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    return usage.ru_utime + usage.ru_stime
+
+
+def cpu_use(cpu_s: float, wall_s: float) -> dict:
+    """A chunk's CPU time, the cores it kept busy on average, and the
+    process's threads and allowed CPUs at its end (Linux; labd allows a
+    job its cpus through systemd's AllowedCPUs)."""
+    status = pathlib.Path("/proc/self/status")
+    lines = status.read_text().splitlines() if status.exists() else []
+    threads = [int(line.split()[1]) for line in lines if line.startswith("Threads:")]
+    allowed = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 0
+    return {
+        "cpu_s": round(cpu_s, 1),
+        "cores_used": round(cpu_s / wall_s, 2),
+        "threads": threads[0] if threads else 0,
+        "allowed_cpus": allowed,
+    }
+
+
+def read_records(path: pathlib.Path, repair: bool = False) -> list[dict]:
+    """The rows of a JSON-lines file, less a last line cut short (a kill
+    during its write leaves it without its newline); repair removes it from
+    the file."""
+    if not path.exists():
+        return []
+    complete, _, cut = path.read_text().rpartition("\n")
+    if cut and repair:
+        path.write_text(complete + "\n" if complete else "")
+        print(f"{path}: dropped a last line cut short", flush=True)
+    return [json.loads(line) for line in complete.splitlines() if line.strip()]
+
+
 def train(args: argparse.Namespace) -> int:
     import ajax
     from ajax.agents.base import shared_counters
@@ -227,16 +312,21 @@ def train(args: argparse.Namespace) -> int:
 
     if args.steps % args.eval_every or args.chunk % args.eval_every:
         sys.exit("--steps and --chunk must be whole --eval-every intervals")
-    head = committed()  # at the start: a refusal costs no training
+    committed()  # this checkout is its commit, refused at the start: no training lost
     run = (args.side, args.task, args.seed)
     out = pathlib.Path(args.out)
-    finished = [json.loads(line) for line in out.open()] if out.exists() else []
+    finished = read_records(out, repair=True)
     if any((r["side"], r["task"], r["seed"]) == run for r in finished):
         print(f"{out} already holds this run", flush=True)
         return 0
     env = training_env(*run)
     options = {"env_params": env.default_params} if args.side == "metaworld" else {}
     agent = getattr(ajax, args.agent)(env, **options)
+    if agent.n_envs != 1:
+        # Meta-World ignores reset(seed): copies built alike draw the same
+        # goals in the same order, so n copies would train on one episode n
+        # times. The pairing of seeds across sides assumes one copy too.
+        sys.exit(f"{args.agent} trains {agent.n_envs} environments; one is paired")
     starts = getattr(agent, "learning_starts", None)
     if starts and starts % args.chunk == 0 and starts < args.steps:
         sys.exit(f"a chunk would end at learning_starts ({starts}): pick another")
@@ -256,7 +346,7 @@ def train(args: argparse.Namespace) -> int:
     def checkpoint(step: int) -> pathlib.Path:
         return folder / f"step-{step}.pkl"
 
-    records = [json.loads(line) for line in log.open()] if log.exists() else []
+    records = read_records(log, repair=True)
     start = records[-1]["end"] if records else 0
     if start and not checkpoint(start).exists():
         print(f"no checkpoint at {start}: starting again from 0", flush=True)
@@ -267,7 +357,8 @@ def train(args: argparse.Namespace) -> int:
     while start < args.steps:
         if args.max_chunks and done == args.max_chunks:
             return 3
-        end, began = min(start + args.chunk, args.steps), time.time()
+        end = min(start + args.chunk, args.steps)
+        began, cpu = time.time(), cpu_seconds()
         state = (
             load_checkpoint(agent, str(checkpoint(start)), **options) if start else None
         )
@@ -295,13 +386,17 @@ def train(args: argparse.Namespace) -> int:
         temporary = pathlib.Path(str(checkpoint(end)) + ".tmp")
         save_checkpoint(state, str(temporary))
         temporary.replace(checkpoint(end))
-        for path in folder.glob("step-*.pkl*"):
-            if path != checkpoint(end):
-                path.unlink()
-        record.update(wall_s=time.time() - began, **peak_memory(), **provenance(head))
+        wall = time.time() - began
+        record.update(wall_s=wall, **cpu_use(cpu_seconds() - cpu, wall))
+        record.update(**peak_memory(), **provenance())
         with log.open("a") as file:
             file.write(json.dumps(record) + "\n")
         records.append(record)
+        # Only once the record names the new checkpoint: a run stopped in
+        # between resumes from the one its last record names.
+        for path in folder.glob("step-*.pkl*"):
+            if path != checkpoint(end):
+                path.unlink()
         print(
             f"chunk {start}-{end}: {record['wall_s']:.0f} s"
             f" ({record['eval_s']:.0f} s evaluating), return"
@@ -322,6 +417,7 @@ def train(args: argparse.Namespace) -> int:
         "success": [x for r in records for x in r["success"]],
         "wall_s": sum(r["wall_s"] for r in records),
         "eval_s": sum(r["eval_s"] for r in records),
+        "cpu_s": sum(r["cpu_s"] for r in records),
         "chunks": len(records),
         "rss_gb": max(r["rss_gb"] for r in records),
         "device_peak_gb": max(r["device_peak_gb"] for r in records),

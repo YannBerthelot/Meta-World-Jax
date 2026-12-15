@@ -2696,12 +2696,14 @@ cuda = [
 dev = [
     { name = "gymnasium" },
     { name = "metaworld", marker = "python_full_version >= '3.11'" },
-    { name = "metaworld-mjx", extra = ["playground"] },
     { name = "pytest" },
     { name = "ruff" },
     { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+playground = [
+    { name = "metaworld-mjx", extra = ["playground"] },
 ]
 
 [package.metadata]
@@ -2720,11 +2722,11 @@ cuda = [{ name = "jax", extras = ["cuda12"] }]
 dev = [
     { name = "gymnasium", specifier = ">=1.0" },
     { name = "metaworld", marker = "python_full_version >= '3.11'", specifier = "==3.1.2" },
-    { name = "metaworld-mjx", extras = ["playground"] },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.11" },
     { name = "scipy", specifier = ">=1.10" },
 ]
+playground = [{ name = "metaworld-mjx", extras = ["playground"] }]
 
 [[package]]
 name = "ml-collections"
