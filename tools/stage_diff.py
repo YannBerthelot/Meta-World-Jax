@@ -657,7 +657,9 @@ def _count_class(d) -> str:
 def _rank(d) -> float:
     if d is None:
         return -1.0
-    return np.inf if "count" in d else d["gap"] / d["tol"]
+    if "count" in d or d["tol"] == 0:  # a count, or a value C gives as exactly 0
+        return np.inf
+    return d["gap"] / d["tol"]
 
 
 def main() -> None:
