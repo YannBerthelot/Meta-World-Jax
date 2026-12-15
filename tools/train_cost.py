@@ -94,6 +94,7 @@ def main() -> None:
         gpus=int(jax.devices()[0].platform == "gpu"),
         ajax=ajax_commit(),
         xla_flags=os.environ.get("XLA_FLAGS", ""),
+        pjrt_nproc=os.environ.get("PJRT_NPROC", ""),  # XLA's CPU thread pools
     )
     run = {"task": arguments.task, "side": arguments.side, "seed": arguments.seed}
     run.update(chunk_steps=arguments.chunk, chunks=arguments.chunks)
