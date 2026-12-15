@@ -47,7 +47,7 @@ before the first row (checkout.committed): the recorded commit must be the
 code that ran.
 
     python tools/speed.py --task reach-v3 --envs 1 256 4096 --side mjx
-    python tools/speed.py --task pick-place-v3 --envs 4096 --without gjk boxbox
+    python tools/speed.py --task pick-place-v3 --envs 4096 --without boxbox
     JAX_PLATFORMS=cpu python tools/speed.py --task reach-v3 --envs 1 16 \
         --side sync async --out speed.jsonl
 """
@@ -74,8 +74,6 @@ LABELS = {
 ROW = ("commit", "side", "task", "n_envs", "steps", "repeats", "seed", "without")
 # metaworld_mjx's MuJoCo Warp patches (docs/differences.md): module, entry point.
 PATCHES = {
-    "multiccd": ("warp_multiccd", "patch_warp_convex_search"),
-    "gjk": ("warp_gjk", "patch_warp_gjk_intersect"),
     "boxbox": ("warp_boxbox", "patch_warp_box_box"),
 }
 

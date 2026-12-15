@@ -18,14 +18,10 @@ Tolerances, from float32 against float64 and the solvers' stopping rules:
 depths at 3e-6 m, as C's and Warp's EPA each stop within opt.ccd_tolerance
 (1e-6) of the depth and float32 adds about 1e-7 at these coordinates (under
 0.7 m); the primitive colliders' points at 1e-5 m (closed forms, a few dozen
-float32 operations). For the pairs C searches (warp_multiccd.py), counts
-agree in 90% of poses and points lie within 1 mm (on a flat face GJK and
-EPA may return any point of it) for 95%: a perturbed point counts if
-farther than 1e-3 of the smaller bounding radius (28 micrometres for the
-puck) from those found, and the face-on poses, tilted by up to twice C's
-1e-3 rad perturbation, put many points about that far apart, where EPA's
-stopping point (and float32) decides either way; without margins
-test_warp_multiccd.py holds 95% of its poses.
+float32 operations). For the pairs C and Warp clip to a polygon (a cylinder
+or a mesh on a pad), counts agree in 90% of poses and points lie within 1 mm
+for 90-95%: on a flat face, or a cylinder's 16-gon cap, many candidate points
+lie equally deep and float32 rounding picks among them.
 """
 
 import jax
@@ -289,19 +285,17 @@ def test_primitive_contact_points_as_in_c(contacts, name):
         np.testing.assert_array_less(nearest(c, warp), POINT_TOLERANCE)
 
 
-#: Points within 1 mm of the other side's, in either direction. On a flat
-#: mesh face the search's perturbed points are the face's extreme vertices,
-#: and Warp's EPA picks a neighbouring vertex, 0.5 to 1.4 cm away, for about
-#: 6% of them (measured 0.938 and 0.945 on 56 poses, Warp CPU; an open
-#: difference, docs/differences.md); the handle mesh and the cylinder are at
-#: 0.99 to 1.00.
+#: Points within 1 mm of the other side's, in either direction. Measured on
+#: MuJoCo 3.10 with C's perturbation search (flat mesh 0.938 and 0.945 on 56
+#: poses, Warp CPU; handle mesh and cylinder 0.99 to 1.00); on 4.1 both clip
+#: faces to polygons and all three pass these bounds.
 NEAR_FRACTION = {"cylinder": 0.95, "mesh": 0.95, "flat_mesh": 0.9}
 
 
 @pytest.mark.parametrize("name", ["cylinder", "mesh", "flat_mesh"])
 def test_searched_contact_points_as_in_c(contacts, name):
-    """Catches C's multi-point search off for a margin (one point on a box or
-    a mesh where C finds up to five), or run where C does not."""
+    """Catches multi-point contacts off for a margined pair (one point on a
+    cylinder or a mesh where C clips a polygon), or points C does not have."""
     pairs = touching(contacts, name)
     counts_agree = [len(c) == len(warp) for c, warp in pairs]
     # Both ways: Warp's points lie by C's (none invented), and C's by Warp's

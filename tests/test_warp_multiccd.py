@@ -1,20 +1,23 @@
 """MuJoCo Warp gives C MuJoCo's contacts for a cylinder on a box.
 
-C MuJoCo 3.10 finds up to five contact points for a box on a cylinder (one,
-then four perturbed searches, warp_multiccd.py); unpatched MuJoCo Warp finds
-one. A puck-sized cylinder (radius and half-height 2 cm, as Meta-World's
+C MuJoCo 4.1 clips a cylinder's face (a 16-gon) or side (an edge) against a
+box face in one pass, up to four points (engine_collision_convex.c,
+maxContacts: faces 4, edges 2), and so does MuJoCo Warp 4.1. (C 3.10 found one
+point and searched four perturbed poses for more, which this package's
+warp_multiccd patch gave Warp 3.10; C 4.1 runs that search only for pairs it
+cannot clip, none of them in Meta-World with native CCD on.) A puck-sized cylinder (radius and half-height 2 cm, as Meta-World's
 objGeom) is set on a box in random poses, a third each of any orientation,
 nearly cap-down and nearly side-down, and both simulators detect its
 contacts: at depths of 0.2 to 2 mm, and at 1 to 50 micrometres, where
-MuJoCo Warp's GJK and the start of its EPA missed overlaps that C finds
-(warp_gjk.py). Both patches are on, as SawyerXYZEnv applies them, and before
-either test builds a kernel.
+float32 GJK misses overlaps that C finds.
 
-Tolerances: the counts are compared per pose, and float32 against float64
-puts a new point on either side of C's distinctness threshold (1e-3 of the
-smaller bounding radius) now and then, so 95% of poses must agree, not all.
-Positions are compared at 1 mm, 5% of the radius: on a flat face GJK and EPA
-may return any point of the face, in float32 not always C's.
+Tolerances: the counts are compared per pose, 95% of poses must agree, not
+all, as float32 against float64 can flip a clipping test. Positions are
+compared at 1 mm, 5% of the radius, for 90% of points: with the cap down
+all 16 vertices of the cap's polygon lie within the box face, nearly equally
+deep, and the reduction to four points breaks that tie by rounding; on 4.1
+every point off C's (23 of 320 at 0.2-2 mm) is one vertex step (7.8 mm) round
+the rim, in cap-down poses.
 """
 
 import jax
@@ -23,8 +26,6 @@ import mujoco
 import numpy as np
 from mujoco import mjx
 
-from metaworld_mjx.warp_gjk import patch_warp_gjk_intersect
-from metaworld_mjx.warp_multiccd import patch_warp_convex_search
 
 RADIUS = HALF_HEIGHT = 0.02
 XML = f"""<mujoco><worldbody>
@@ -65,7 +66,6 @@ def random_poses(rng: np.random.Generator, depths: tuple[float, float]) -> np.nd
 
 def contact_points(poses: np.ndarray) -> tuple[list, list]:
     """Each pose's contact positions, in C MuJoCo and in MuJoCo Warp."""
-    assert patch_warp_convex_search() and patch_warp_gjk_intersect()
     model = mujoco.MjModel.from_xml_string(XML)
 
     data = mujoco.MjData(model)
@@ -88,29 +88,29 @@ def contact_points(poses: np.ndarray) -> tuple[list, list]:
 
 
 def test_cylinder_on_box_gets_c_mujocos_contact_points():
-    """Catches the search being off (one point a pose, against C's 3-5) or
-    finding other points than C's."""
+    """Catches the cylinder's face or side not clipped (one point a pose,
+    where C finds 2 or 4) or points other than C's."""
     c_points, warp_points = contact_points(
         random_poses(np.random.default_rng(0), depths=(2e-4, 2e-3))
     )
 
     c_counts = np.array([len(p) for p in c_points])
     warp_counts = np.array([len(p) for p in warp_points])
-    assert c_counts.mean() > 3  # the poses do exercise the search
+    assert c_counts.max() == 4 and c_counts.mean() > 2  # multi-point poses
     assert np.mean(c_counts == warp_counts) >= 0.95
     near = [
         np.min(np.linalg.norm(c - w, axis=1)) <= 1e-3
         for c, ws in zip(c_points, warp_points, strict=True)
         for w in ws
     ]
-    assert np.mean(near) >= 0.95
+    assert np.mean(near) >= 0.9
 
 
 def test_shallow_cylinder_on_box_touches_as_in_c_mujoco():
-    """Catches MuJoCo Warp's GJK without C's intersection fallback, or its
-    EPA giving up on the tetrahedron (warp_gjk.py off): unpatched, a cylinder
-    resting 1 to 50 micrometres deep in a box gets no contact in a quarter of
-    these poses (37 of 150) and a point count other than C's in a third.
+    """Catches float32 GJK stalling short of shallow overlaps: on MuJoCo 3.10,
+    unpatched, a cylinder resting 1 to 50 micrometres deep in a box got no
+    contact in a quarter of these poses (37 of 150); on 4.1, in 9 of 150 (all
+    1 to 8 micrometres deep).
 
     Touching must agree in 98% of poses: the shallowest is 1 micrometre deep,
     300 times float32's resolution on centimetre geoms (3e-9 m), so rounding
