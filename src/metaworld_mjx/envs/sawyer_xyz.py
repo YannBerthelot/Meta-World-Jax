@@ -45,21 +45,19 @@ class SawyerXYZEnv(abc.ABC):
 
     def __init__(self, config: SawyerXYZConfig | None = None):
         self.config = config or SawyerXYZConfig()
-        zero_geom_margins = self.config.zero_geom_margins
         if self.config.impl == "warp":
             # C MuJoCo's contacts for a box on a cylinder and similar pairs,
             # and for shallow overlaps, and C 3.10's box-box contacts
             # (docs/differences.md); applied before Warp builds a kernel.
             from metaworld_mjx.warp_patches import apply_warp_patches
 
-            # Meta-World's margins where Warp takes them as C MuJoCo does.
-            zero_geom_margins |= not apply_warp_patches()["margins"]
+            apply_warp_patches()
         self._mj_model = mjx_env.load_mj_model(
             str(self.xml_path),
             timestep=self.config.sim_dt,
             solver_iterations=self.config.solver_iterations,
             ls_iterations=self.config.ls_iterations,
-            zero_geom_margins=zero_geom_margins,
+            zero_geom_margins=self.config.zero_geom_margins,
         )
         self._reset_mocap_welds(self._mj_model)
         self._mjx_model = mjx.put_model(self._mj_model, impl=self.config.impl)

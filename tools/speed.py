@@ -24,9 +24,8 @@ worlds one contact buffer: naconmax is same_policy.CONTACTS_PER_WORLD slots
 a world, at least make()'s 2000. Compilation and one warm-up run are timed
 apart and left out of the rate. --without keeps some of metaworld_mjx's
 MuJoCo Warp patches off (one set a process: Warp builds its colliders once),
-for their cost against the patched step; margins hold only with multiccd
-and gjk, so withholding either zeroes Meta-World's margins too, and each
-row records the patches that held.
+for their cost against the patched step; each row records the patches that
+held.
 
 Meta-World runs its own MT1 environment (Meta-World/MT1, which make_mt_envs
 builds) in Gymnasium's vector environments, with Meta-World's same-step
@@ -78,7 +77,6 @@ PATCHES = {
     "multiccd": ("warp_multiccd", "patch_warp_convex_search"),
     "gjk": ("warp_gjk", "patch_warp_gjk_intersect"),
     "boxbox": ("warp_boxbox", "patch_warp_box_box"),
-    "margins": ("warp_margins", "patch_warp_margin_check"),
 }
 
 
@@ -171,7 +169,7 @@ def provenance() -> dict:
 def withhold(names) -> None:
     """Keeps the named patches off in this process: each entry point answers
     that it does not hold, as on an unchecked MuJoCo release, wherever
-    metaworld_mjx holds it (warp_margins holds multiccd's and gjk's). Before
+    metaworld_mjx holds it. Before
     the first environment."""
     import importlib
     import sys

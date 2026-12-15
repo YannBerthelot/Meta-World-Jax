@@ -608,15 +608,12 @@ def c_model(model, native_ccd: bool = True):
 
 def port_model(metaworld_model, xml_path):
     """This package's model for Meta-World's, as the environments load it
-    (SawyerXYZEnv.__init__ with make()'s defaults: margins zeroed only where
-    this package's Warp patches do not hold), with the bodies and sites
+    (SawyerXYZEnv.__init__ with make()'s defaults: margins kept), with the bodies and sites
     Meta-World's reset moved."""
     from metaworld_mjx import mjx_env
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
-    from metaworld_mjx.warp_patches import apply_warp_patches
-
     config = SawyerXYZConfig()
-    zero_geom_margins = config.zero_geom_margins or not apply_warp_patches()["margins"]
+    zero_geom_margins = config.zero_geom_margins
     model = mjx_env.load_mj_model(
         str(xml_path), timestep=config.sim_dt, solver_iterations=config.solver_iterations,
         ls_iterations=config.ls_iterations, zero_geom_margins=zero_geom_margins,

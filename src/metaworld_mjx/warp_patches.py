@@ -11,18 +11,14 @@ from __future__ import annotations
 def apply_warp_patches() -> dict[str, bool]:
     """Applies this package's patches to MuJoCo Warp, before Warp builds the
     kernels they change (docs/differences.md): C MuJoCo's multi-point search
-    for convex pairs, its GJK on shallow contacts, its box-box contacts
-    and Meta-World's contact margins where Warp then treats them as C does.
-    Returns whether each holds; where "margins" does not, Meta-World's
-    margins must be zeroed (MuJoCo Warp's put_model refuses them)."""
+    for convex pairs, its GJK on shallow contacts and its box-box contacts.
+    Returns whether each holds."""
     from metaworld_mjx.warp_boxbox import patch_warp_box_box
     from metaworld_mjx.warp_gjk import patch_warp_gjk_intersect
-    from metaworld_mjx.warp_margins import patch_warp_margin_check
     from metaworld_mjx.warp_multiccd import patch_warp_convex_search
 
     return {
         "convex_search": patch_warp_convex_search(),
         "gjk": patch_warp_gjk_intersect(),
         "box_box": patch_warp_box_box(),
-        "margins": patch_warp_margin_check(),
     }
