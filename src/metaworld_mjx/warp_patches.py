@@ -17,6 +17,7 @@ def apply_warp_patches() -> dict[str, bool]:
     Returns whether each holds; where "margins" does not, Meta-World's
     margins must be zeroed (MuJoCo Warp's put_model refuses them)."""
     from metaworld_mjx.warp_boxbox import patch_warp_box_box
+    from metaworld_mjx.warp_flush import patch_warp_flush_contacts
     from metaworld_mjx.warp_gjk import patch_warp_gjk_intersect
     from metaworld_mjx.warp_margins import patch_warp_margin_check
     from metaworld_mjx.warp_multiccd import patch_warp_convex_search
@@ -25,6 +26,8 @@ def apply_warp_patches() -> dict[str, bool]:
     return {
         "convex_search": patch_warp_convex_search(),
         "gjk": patch_warp_gjk_intersect(),
+        # after both: it rebuilds the CCD builder they patch
+        "flush": patch_warp_flush_contacts(),
         "box_box": patch_warp_box_box(),
         "margins": patch_warp_margin_check(),
         "weld": patch_warp_weld_jdotv(),
