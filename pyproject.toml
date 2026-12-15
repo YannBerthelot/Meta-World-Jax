@@ -5,30 +5,31 @@ description = "Meta-World's v3 tasks, with its own model files, stepped in JAX o
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "LICENSES/MetaWorld.txt"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 keywords = ["reinforcement-learning", "mujoco", "mjx", "jax", "meta-world", "multi-task"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-# The port was written and checked against MuJoCo 3.10 (MJX's Warp backend at
-# that release). mujoco and mujoco-mjx move together; a wider range comes in
-# only once the checks in tests/ and tools/ pass on it.
+# The port is checked against MuJoCo 4.1 (MJX's Warp backend at that release;
+# MuJoCo 4 needs Python 3.11). mujoco and mujoco-mjx move together; a wider
+# range comes in only once the checks in tests/ and tools/ pass on it.
+# warp-lang is pinned as mujoco-mjx 4.1 requires it.
 dependencies = [
     "jax>=0.4.30",
     "flax>=0.8",
     "numpy>=1.24",
-    "mujoco==3.10.*",
-    "mujoco-mjx[warp]==3.10.*",
+    "mujoco==4.1.*",
+    "mujoco-mjx[warp]==4.1.*",
+    "warp-lang==1.19.0",
 ]
 
 [project.optional-dependencies]
 # PlaygroundTask (metaworld_mjx.playground): a task as a mujoco_playground
 # MjxEnv, for Playground's wrappers and the libraries built on them, such as
 # Ajax. Below 1.0, as gymnasium-mjx's extra: playground 1.0 is a different
-# library (torch, warp) with no MjxEnv to adapt to. Playground needs Python
-# 3.11 or later.
-playground = ["playground>=0.2.0,<1; python_version >= '3.11'"]
+# library (torch, warp) with no MjxEnv to adapt to.
+playground = ["playground>=0.2.0,<1"]
 
 [project.urls]
 Upstream = "https://pypi.org/project/MTCWorldMJX/0.4.0/"
@@ -37,7 +38,7 @@ Upstream = "https://pypi.org/project/MTCWorldMJX/0.4.0/"
 # Meta-World is the tests' oracle and the tools' reference, never a runtime
 # dependency. Pinned: the checks are against this exact release, its latest.
 dev = [
-    "metaworld==3.1.2; python_version >= '3.11'",  # 3.1.2 needs Python 3.11
+    "metaworld==3.1.2",
     "gymnasium>=1.0",
     "scipy>=1.10",
     "pytest>=8",
@@ -52,11 +53,11 @@ playground = ["metaworld-mjx[playground]"]
 [tool.uv]
 # Meta-World 3.1.2 pins mujoco==3.3.0 on Python < 3.14 and allows
 # mujoco>=3.3.0,<4 on 3.14 and later, with the same code on every Python.
-# The oracle runs on the MuJoCo the port is pinned to (3.10), a combination
-# Meta-World 3.1.2 supports on Python 3.14; this override applies it on 3.12.
-# docs/checks.md measures how much Meta-World's own results move between
-# MuJoCo 3.3.0 and 3.10.
-override-dependencies = ["mujoco==3.10.*"]
+# The oracle runs on the MuJoCo the port is pinned to (4.1), past Meta-World's
+# declared range: this override applies it. On C MuJoCo 4.1 all 50 tasks
+# reset and Meta-World's expert solves them; docs/checks.md measures how much
+# Meta-World's own results move between MuJoCo releases.
+override-dependencies = ["mujoco==4.1.*"]
 
 [build-system]
 requires = ["uv_build>=0.8"]
