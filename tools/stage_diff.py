@@ -75,10 +75,11 @@ RELATIVE = 1e-5
 # tolerance, 100 roundings at 1 m) and 1e-4 in the unit normal.
 CONTACT_ABSOLUTE = {"contact.pos": 1e-5, "contact.dist": 1e-5, "contact.normal": 1e-4}
 CONTACT_PARAMS = ("includemargin", "friction", "solref", "solimp", "dim")
+# C MuJoCo 4.1's mjContact fields (3.10's H went; adhesion and surfacevel came).
 CONTACT_FIELDS = (
-    "H", "dim", "dist", "efc_address", "elem", "exclude", "flex", "frame", "friction",
-    "geom", "geom1", "geom2", "includemargin", "mu", "pos", "solimp", "solref",
-    "solreffriction", "vert",
+    "adhesion", "dim", "dist", "efc_address", "elem", "exclude", "flex", "frame",
+    "friction", "geom", "geom1", "geom2", "includemargin", "mu", "pos", "solimp",
+    "solref", "solreffriction", "surfacevel", "vert",
 )
 # A row is never judged finer than 1e-2 of its field's largest scale, so
 # RELATIVE of that (1e-7): float32's resolution when rows share operands.
@@ -344,9 +345,9 @@ def _cost(model, d, qacc) -> float:
     scratch = mujoco.MjData(model)
     mujoco.mj_copyData(scratch, model, d)
     jar = _efc(d, "J", model.nv) @ qacc - d.efc_aref[: d.nefc]
-    cost = np.zeros(1)
-    mujoco.mj_constraintUpdate(model, scratch, jar, cost, 0)
-    return 0.5 * (_mul_m(model, d, qacc) - d.qfrc_smooth) @ (qacc - d.qacc_smooth) + cost[0]
+    cost = np.zeros((1, 1))  # MuJoCo 4's binding: jar (nefc, 1), cost (1, 1)
+    mujoco.mj_constraintUpdate(model, scratch, jar.reshape(-1, 1), cost)
+    return 0.5 * (_mul_m(model, d, qacc) - d.qfrc_smooth) @ (qacc - d.qacc_smooth) + cost[0, 0]
 
 
 def _inertial(model, ref, other, field):

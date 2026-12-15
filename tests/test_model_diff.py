@@ -66,17 +66,27 @@ def test_a_planted_change_is_reported_with_its_object(reference):
     assert found["geom_contype"]["entries"] == 1
 
 
-def test_zeroed_margins_are_the_documented_change(reference):
+def test_a_documented_change_is_recognised_only_at_its_value(reference):
     """The documented change must be recognised as such, and only when the
-    port's margins are those the documentation gives (zero)."""
+    port's value is the one the documentation gives (6 solver iterations)."""
+    model, fields = reference
+    port = _float32(fields)
+    port["opt.iterations"] = np.full_like(port["opt.iterations"], 6)
+    [iterations] = compare(fields, port, model, {}, loaded=False)
+    assert (iterations["field"], iterations["class"]) == ("opt.iterations", "documented")
+    port["opt.iterations"] = np.full_like(port["opt.iterations"], 7)
+    [other] = compare(fields, port, model, {}, loaded=False)
+    assert other["class"] == "undocumented"
+
+
+def test_zeroed_margins_are_undocumented(reference):
+    """Catches the port zeroing Meta-World's 1 mm gripper margins again, as
+    it did on MuJoCo 3.10 before warp_margins (MuJoCo Warp 4.1 takes them)."""
     model, fields = reference
     port = _float32(fields)
     port["geom_margin"] = np.zeros_like(port["geom_margin"])
     [margins] = compare(fields, port, model, {}, loaded=False)
-    assert (margins["field"], margins["class"]) == ("geom_margin", "documented")
-    port["geom_margin"] = port["geom_margin"] + np.float32(5e-4)
-    [halved] = compare(fields, port, model, {}, loaded=False)
-    assert halved["class"] == "undocumented"
+    assert (margins["field"], margins["class"]) == ("geom_margin", "undocumented")
 
 
 def test_a_physics_field_the_port_drops_is_reported(reference):
