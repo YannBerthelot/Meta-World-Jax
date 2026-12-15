@@ -451,6 +451,22 @@ def short_episodes(task: str, n_tasks: int, num_envs: int, steps: int, **kwargs)
     )
 
 
+@pytest.mark.parametrize("num_envs", [1, 2])
+@pytest.mark.parametrize("task_select", ["random", "pseudorandom"])
+def test_mt1_steps_with_one_lane_or_two(task_select, num_envs):
+    """Catches the autoreset taking MuJoCo Warp's shared contact counters,
+    shape (1,), for a lane axis when there is one lane: make_mt_envs's
+    default (num_envs=1) then failed to trace its step. Traced, not run."""
+    venv = mb.make_mt_envs(
+        "reach-v3", seed=0, num_envs=num_envs, task_select=task_select
+    )
+    state = jax.eval_shape(venv.reset, jax.random.key(0))
+    actions = jnp.zeros((num_envs, 4), dtype=jnp.float32)
+    stepped = jax.eval_shape(venv.step, state, actions)
+    assert stepped.obs.shape == (num_envs, 39)
+    assert stepped.info["task_idx"].shape == (num_envs,)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("task_select", ["random", "pseudorandom"])
 def test_a_done_lane_restarts_on_a_task_drawn_as_metaworlds_wrappers_draw_it(

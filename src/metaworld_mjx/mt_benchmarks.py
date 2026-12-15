@@ -455,6 +455,13 @@ class VectorEnv:
     def _reset_task(self, key: jax.Array, rand_vec: jax.Array) -> mjx_env.State:
         return self.env.reset(key, rand_vec=rand_vec)
 
+    def _one_lane(self) -> mjx_env.State:
+        """The shapes of one lane's state, from an unbatched reset."""
+        key = jax.random.key(0)
+        if self.rand_vecs is None:
+            return jax.eval_shape(self.env.reset, key)
+        return jax.eval_shape(self._reset_task, key, self.rand_vecs[0])
+
     def _reset_impl(self, key: jax.Array, start: jax.Array) -> mjx_env.State:
         key, idx_key, starts_key, draw_key = jax.random.split(key, 4)
         keys = jax.random.split(key, self.num_envs)
@@ -516,13 +523,15 @@ class VectorEnv:
         index, drawn = self._next_starts(nxt.info, done)
         n_starts = starts["obs"].shape[0]
 
-        def restart(start, current):
-            # MuJoCo Warp keeps one contact buffer for all lanes (no lane
-            # axis); its contents are recomputed by the next step's forward
-            # pass, so it is left as it is. A lane keeps its own key.
-            if jnp.ndim(current) == 0 or current.shape[0] != self.num_envs:
-                return current
-            if jax.dtypes.issubdtype(current.dtype, jax.dtypes.prng_key):
+        one = self._one_lane()
+
+        def restart(start, current, lane):
+            # A leaf has a lane axis when vmap put one in front of a lane's
+            # shape. MuJoCo Warp's contact buffer and its counters have none
+            # (one buffer for all lanes, recomputed by the next step's
+            # forward pass), though a counter's leading 1 equals num_envs
+            # with one lane: they are left as they are.
+            if current.shape != (self.num_envs, *lane.shape):
                 return current
             assert start.shape[0] == n_starts, start.shape
             d = done.reshape((self.num_envs,) + (1,) * (jnp.ndim(current) - 1))
@@ -532,14 +541,19 @@ class VectorEnv:
         # placed per task), the data, the observation and the reset's info
         # (goal, object start, and per-episode state such as bin-picking's
         # target_to_obj_init, which Meta-World clears in reset_model).
+        # A lane keeps its own key ("rng"), typed or raw.
+        names = [name for name in starts["info"] if name != "rng"]
         start_info = jax.tree_util.tree_map(
-            restart, starts["info"], {k: nxt.info[k] for k in starts["info"]}
+            restart,
+            {name: starts["info"][name] for name in names},
+            {name: nxt.info[name] for name in names},
+            {name: one.info[name] for name in names},
         )
         info = {**nxt.info, **start_info, **drawn}
         return nxt.replace(
-            model=jax.tree_util.tree_map(restart, starts["model"], nxt.model),
-            data=jax.tree_util.tree_map(restart, starts["data"], nxt.data),
-            obs=restart(starts["obs"], nxt.obs),
+            model=jax.tree_util.tree_map(restart, starts["model"], nxt.model, one.model),
+            data=jax.tree_util.tree_map(restart, starts["data"], nxt.data, one.data),
+            obs=restart(starts["obs"], nxt.obs, one.obs),
             info=info,
         )
 
