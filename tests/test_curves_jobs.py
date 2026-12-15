@@ -49,6 +49,7 @@ def setup(tmp_path):
         check=True, capture_output=True, text=True,
     ).stdout.strip()  # fmt: skip
     argv = ["curves_jobs.py", "--pilot", *pilot, "--repo", str(clone),
+            "--commit", head, "--branch", "origin/feat/learning-curves",
             "--runs", str(tmp_path / "runs"), "--out", str(tmp_path / "jobs")]  # fmt: skip
     return tmp_path, clone, head, argv
 
@@ -91,7 +92,11 @@ def test_a_job_runs_only_while_the_clone_is_at_its_commit(setup, monkeypatch):
     subprocess.run(job["cmd"], cwd=job["cwd"], check=False)
     assert "exit 127" in log.read_text() and "not" not in log.read_text()
     log.unlink()
-    (clone / "MUJOCO_LOG.TXT").write_text("a warning")
+    (clone / "MUJOCO_LOG.TXT").write_text("a warning")  # git-ignored: no refusal
+    subprocess.run(job["cmd"], cwd=job["cwd"], check=False)
+    assert "exit 127" in log.read_text()
+    log.unlink()
+    (clone / "added.py").write_text("")
     refused = subprocess.run(job["cmd"], cwd=job["cwd"], check=False)
     assert refused.returncode == 2
     assert f"not {head}" in log.read_text() and "exit" not in log.read_text()
@@ -102,6 +107,19 @@ def test_a_clone_with_an_added_file_is_refused(setup, monkeypatch):
     (clone / "added.py").write_text("")
     monkeypatch.setattr(sys, "argv", [*argv, "--tag", "t"])
     with pytest.raises(SystemExit, match="added files"):
+        main()
+
+
+def test_a_commit_not_on_the_branch_or_not_the_clones_is_refused(setup, monkeypatch):
+    """Catches jobs pinned to unreviewed code, or to a commit the clone is not at."""
+    _, _, head, argv = setup
+    off_branch = [*argv, "--tag", "t", "--branch", "origin/main"]
+    monkeypatch.setattr(sys, "argv", off_branch)
+    with pytest.raises(SystemExit, match="not on origin/main"):
+        main()
+    other = [a if a != head else "0" * 40 for a in argv]
+    monkeypatch.setattr(sys, "argv", [*other, "--tag", "t"])
+    with pytest.raises(SystemExit, match="not 0000"):
         main()
 
 

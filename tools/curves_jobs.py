@@ -2,7 +2,8 @@
 
 One job per side, task and seed, run from a pinned clone (--repo, made by
 tools/curves_venv.sh: the commit the jobs record, nothing changed or added,
-the learning venv in it). Each job runs in --runs (C MuJoCo writes
+the learning venv in it) at --commit, which must be on --branch
+(origin/gpu-checks). Each job runs in --runs (C MuJoCo writes
 MUJOCO_LOG.TXT to the working directory), checks first with git -C that the
 clone is still at that commit and unchanged, and refuses to run otherwise. The Meta-World side
 runs on the CPU (gpu = "none", JAX_PLATFORMS=cpu, single-threaded XLA); the
@@ -87,18 +88,25 @@ def pilot_sizes(paths: list[Path]) -> dict:
     return sizes
 
 
-def pinned(repo: str) -> str:
-    """The clone's commit; a clone with changes or added files is refused."""
+def pinned(repo: str, commit: str, branch: str) -> str:
+    """COMMIT in full, when the clone is at it, unchanged and without added
+    files, and it is on BRANCH (fetched here): jobs run only code that was
+    reviewed and merged there."""
 
-    def git(*arguments: str) -> str:
+    def git(*arguments: str, check: bool = True) -> subprocess.CompletedProcess:
         command = ["git", "-C", repo, *arguments]
-        return subprocess.run(
-            command, check=True, capture_output=True, text=True
-        ).stdout
+        return subprocess.run(command, check=check, capture_output=True, text=True)
 
-    if status := git("status", "--porcelain"):
+    if status := git("status", "--porcelain").stdout:
         sys.exit(f"{repo} has changes or added files, not a pinned clone:\n{status}")
-    return git("rev-parse", "HEAD").strip()
+    head = git("rev-parse", "HEAD").stdout.strip()
+    if not head.startswith(commit):
+        sys.exit(f"{repo} is at {head}, not {commit}")
+    remote, _, name = branch.partition("/")
+    git("fetch", "-q", remote, name)
+    if git("merge-base", "--is-ancestor", head, branch, check=False).returncode:
+        sys.exit(f"{head} is not on {branch}: merge it there first")
+    return head
 
 
 def stage_two(paths: list[Path], tasks, most: int, rng) -> dict[str, list[int]]:
@@ -169,6 +177,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--pilot", type=Path, nargs="+", required=True)
     parser.add_argument("--repo", required=True, help="pinned clone, with .venv")
+    parser.add_argument("--commit", required=True, help="the clone's commit")
+    parser.add_argument(
+        "--branch", default="origin/gpu-checks", help="the commit must be on it"
+    )
     parser.add_argument("--runs", required=True, help="where records and logs go")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--tasks", nargs="+", default=MT10)
@@ -184,7 +196,7 @@ def main() -> None:
     args.repo, args.runs = (str(Path(p).resolve()) for p in (args.repo, args.runs))
     if Path(args.runs).is_relative_to(args.repo):
         sys.exit("--runs inside the clone would leave it changed")
-    head, sizes = pinned(args.repo), pilot_sizes(args.pilot)
+    head, sizes = pinned(args.repo, args.commit, args.branch), pilot_sizes(args.pilot)
     if args.size_from:
         rng = np.random.default_rng(0)
         plan = stage_two(args.size_from, args.tasks, args.max_seeds, rng)
