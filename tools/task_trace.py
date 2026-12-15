@@ -340,7 +340,7 @@ def find_edges(evaluate, points, outs, iterations=40):
                 nxt.append((c, k, lo, mid, vlo, m[c]))
             if changed(c, m[c], vhi):
                 nxt.append((c, k, mid, hi, m[c], vhi))
-        brackets = nxt[:2048]
+        brackets = nxt[: 1 << 14]
     return sorted({(c, k, (lo + hi) / 2) for c, k, lo, hi, _, _ in brackets})
 
 
