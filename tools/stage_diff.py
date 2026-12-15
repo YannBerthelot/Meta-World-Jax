@@ -31,6 +31,9 @@ scale (contacts: plus CONTACT_ABSOLUTE). A contact or row that C itself gains
 or loses under the move never departs. Per task and comparison: how often
 each stage is the first to depart, how often each departs, the first
 departures by quantity and object, and each stage's largest departure.
+Counts by quantity, object and contact class are lower bounds: a stage gives
+one departure per state (a contact count first, else its worst value), and
+the summary keeps the 8 commonest first departures and 12 contact classes.
 
     python tools/stage_diff.py --task push-v3 --episodes 3 --steps 500 \
         --every 5 --out stage-diff.jsonl
@@ -667,8 +670,10 @@ def metaworld_states(task, episodes, steps, every, seed):
 
 def summarise(results):
     """Per comparison: states by first departing stage, the first departures
-    by quantity and object, and per stage the states it departs in (also by
-    quantity) and its largest departure."""
+    by quantity and object (the 8 commonest), and per stage the states it
+    departs in (also by the quantity judge reports, one a state: a lower
+    bound for any other quantity), its contact count departures by class (the
+    12 commonest) and its largest departure."""
     out = {}
     for name in results[0][1]:
         first = collections.Counter()
