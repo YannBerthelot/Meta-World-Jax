@@ -76,6 +76,9 @@ CONTACT_FIELDS = (
     "geom", "geom1", "geom2", "includemargin", "mu", "pos", "solimp", "solref",
     "solreffriction", "vert",
 )
+# A row is never judged finer than 1e-2 of its field's largest scale, so
+# RELATIVE of that (1e-7): float32's resolution when rows share operands.
+FIELD_RESOLUTION = 1e-2
 CONTACT_TYPES = (
     mujoco.mjtConstraint.mjCNSTR_CONTACT_FRICTIONLESS,
     mujoco.mjtConstraint.mjCNSTR_CONTACT_PYRAMIDAL,
@@ -482,17 +485,21 @@ def _row_scale(model, d, field):
     if field in ("pos", "margin"):  # differences of positions: metres, radians
         return np.full(n, np.max(np.abs(pos), initial=0.0))
     if field in ("D", "frictionloss"):
-        return np.abs(_efc(d, field, nv))
+        return _resolved(np.abs(_efc(d, field, nv)))
     J = _efc(d, "J", nv)
     if field == "J":
-        return np.max(np.abs(J), axis=1, initial=0.0)
+        return _resolved(np.max(np.abs(J), axis=1, initial=0.0))
     terms = np.abs(J) @ np.abs(d.qvel)  # J qvel
     if field == "vel":
-        return terms
+        return _resolved(terms)
     k, b, imp = (d.efc_KBIP[:n, i] for i in range(3))
     damper, spring = b * _efc(d, "vel", nv), k * imp * pos
     rest = _efc(d, "aref", nv) + damper + spring  # C's Jdot v of weld and connect rows
-    return b * terms + np.abs(spring) + np.abs(rest)
+    return _resolved(b * terms + np.abs(spring) + np.abs(rest))
+
+
+def _resolved(scale):
+    return np.maximum(scale, FIELD_RESOLUTION * np.max(scale, initial=0.0))
 
 
 def _efc(d, field, nv):
