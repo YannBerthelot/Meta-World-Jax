@@ -10,9 +10,10 @@ within 1e-4, the observation within 1e-5 (the port's float32 constants and
 quaternions give 6e-8), edges within 1 micrometre.
 """
 
+import numpy as np
 import pytest
 
-from task_trace import TERMS, trace_draws, trace_resets, trace_task
+from task_trace import FLAGS, TERMS, find_edges, trace_draws, trace_resets, trace_task
 
 TASKS = ["pick-place-v3", "drawer-open-v3"]
 
@@ -27,10 +28,32 @@ def test_reward_success_and_observation_match_metaworld_from_the_same_states(tas
     every state, and both sides of every threshold the states cross."""
     row = _small(task)
     assert row["edges_metaworld"] > 0, "the states should cross a threshold"
+    assert row["brackets_dropped"] == 0, row["brackets"]
     assert row["n_disagreements"] == 0, row["disagreements"][:3]
     assert row["n_unmatched_edges"] == 0, row["unmatched_edges"][:3]
     assert row["gaps"]["obs"] < 1e-5
     assert max(row["gaps"][k] for k in ("reward",) + TERMS) < 1e-4
+
+
+# A reward with 8 jumps of 1 on one segment, none at a dyadic point.
+STEPS = (np.arange(8) + 0.3) / 8
+
+
+def _staircase(points):
+    return [dict.fromkeys(FLAGS, 0.0) | {"reward": float(np.sum(STEPS < lam))}
+            for _, lam in points]
+
+
+def test_bisection_counts_the_brackets_its_cap_drops():
+    """The cap on brackets bisected at once dropped edges silently (sweep-into:
+    354 edges found at 2048, 462 at 16384): all 8 jumps are found without it,
+    and with room for 4 the 4 dropped brackets are counted."""
+    points = [(0, 0.0), (0, 1.0)]
+    edges, count = find_edges(_staircase, points, _staircase(points))
+    np.testing.assert_allclose([lam for _, _, lam in edges], STEPS, atol=1e-9)
+    assert count == {"peak": 8, "dropped": 0}
+    edges, count = find_edges(_staircase, points, _staircase(points), cap=4)
+    assert len(edges) == 4 and count == {"peak": 8, "dropped": 4}
 
 
 def test_a_success_radius_one_millimetre_off_is_found():

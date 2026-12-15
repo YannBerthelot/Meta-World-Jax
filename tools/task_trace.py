@@ -54,6 +54,10 @@ OBS_TOL, VALUE_TOL = 1e-5, 1e-4
 # Two edges are the same threshold when within 1 micrometre of each other.
 EDGE_TOL = 1e-6
 JUMP = 1e-2  # a reward change that survives bisection to 1e-12 is a jump
+# Brackets bisected at once, at most, by default. A steep reward slope splits
+# into ~ its change / JUMP brackets before they shrink below JUMP; past the
+# cap brackets are dropped, counted in each row (brackets_dropped).
+MAX_BRACKETS = 1 << 14
 # Initial values the port keeps in info, under Meta-World's attribute names.
 EXTRAS = {
     "target_to_obj_init": "_target_to_obj_init",
@@ -321,14 +325,25 @@ def changed(c, va, vb) -> bool:
     return (va != vb) if c in FLAGS else abs(va - vb) > JUMP
 
 
-def find_edges(evaluate, points, outs, iterations=40):
+def find_edges(evaluate, points, outs, iterations=40, cap=None):
     """Edges of every channel between neighbouring grid points of a segment,
     bisected together; kept are those still changing at width 2^-40 (jumps,
     not steep slopes). points: (segment index, lam); returns the same with
-    the channel."""
-    brackets = [(c, points[i][0], points[i][1], points[i + 1][1], outs[i][c], outs[i + 1][c])
-                for i in range(len(points) - 1) if points[i][0] == points[i + 1][0]
-                for c in outs[i] if changed(c, outs[i][c], outs[i + 1][c])]
+    the channel, and the brackets' count: the most at one width (peak), and
+    those past ``cap`` (None: no cap), dropped unbisected (dropped), each an
+    edge or a slope never followed to its end."""
+    count = {"peak": 0, "dropped": 0}
+
+    def capped(brackets):
+        count["peak"] = max(count["peak"], len(brackets))
+        if cap is not None and len(brackets) > cap:
+            count["dropped"] += len(brackets) - cap
+            return brackets[:cap]
+        return brackets
+
+    brackets = capped([(c, points[i][0], points[i][1], points[i + 1][1], outs[i][c], outs[i + 1][c])
+                       for i in range(len(points) - 1) if points[i][0] == points[i + 1][0]
+                       for c in outs[i] if changed(c, outs[i][c], outs[i + 1][c])])
     for _ in range(iterations):
         if not brackets:
             break
@@ -340,8 +355,8 @@ def find_edges(evaluate, points, outs, iterations=40):
                 nxt.append((c, k, lo, mid, vlo, m[c]))
             if changed(c, m[c], vhi):
                 nxt.append((c, k, mid, hi, m[c], vhi))
-        brackets = nxt[: 1 << 14]
-    return sorted({(c, k, (lo + hi) / 2) for c, k, lo, hi, _, _ in brackets})
+        brackets = capped(nxt)
+    return sorted({(c, k, (lo + hi) / 2) for c, k, lo, hi, _, _ in brackets}), count
 
 
 # -- one task --------------------------------------------------------------------
@@ -353,9 +368,11 @@ def port_env(task: str):
 
 
 def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed: int,
-               port=None) -> dict:
+               port=None, max_brackets=MAX_BRACKETS) -> dict:
     """Both sides' task code over one task's states; ``port`` replaces the
-    port's environment (a test plants faults in it)."""
+    port's environment (a test plants faults in it). ``brackets_dropped``
+    counts the brackets either side's bisection dropped past
+    ``max_brackets``: when non-zero, the edges are incomplete."""
     env = metaworld_env(task, seed)
     port = port_env(task) if port is None else port
     run_port = port_evaluator(port)
@@ -364,6 +381,7 @@ def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed
     worst, flag_counts = {}, {k: [0, 0] for k in FLAGS}
     disagreements, unmatched, n_states, n_edges, n_segments = [], [], 0, 0, 0
     by_flag, edges_by = {}, {}
+    brackets = {name: {"peak": 0, "dropped": 0} for name in ("metaworld", "port")}
 
     for _ in range(episodes):
         _, values, bases = expert_episode(env, task, steps, every)
@@ -385,9 +403,12 @@ def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed
         states = states_at(points)
         mw, rows = zip(*(metaworld_eval(env, s, values) for s in states))
         mw, pt = list(mw), run_port(list(rows), states, values)
-        found = {name: find_edges(lambda p, name=name: side(p, name), points,
-                                  [channels(o) for o in outs])
-                 for name, outs in (("metaworld", mw), ("port", pt))}
+        found = {}
+        for name, outs in (("metaworld", mw), ("port", pt)):
+            found[name], count = find_edges(lambda p, name=name: side(p, name), points,
+                                            [channels(o) for o in outs], cap=max_brackets)
+            brackets[name] = {"peak": max(brackets[name]["peak"], count["peak"]),
+                              "dropped": brackets[name]["dropped"] + count["dropped"]}
         n_edges += len(found["metaworld"])
         for c, _, _ in found["metaworld"]:
             edges_by[c] = edges_by.get(c, 0) + 1
@@ -427,6 +448,8 @@ def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed
                     k: (round(float(m[k]), 6), round(float(p[k]), 6)) for k in ("reward",) + FLAGS + TERMS})
     return {"task": task, **compare_sources(env, port), "segments": n_segments,
             "states": n_states, "edges_metaworld": n_edges, "edges_by_channel": edges_by,
+            "brackets": brackets, "max_brackets": max_brackets,
+            "brackets_dropped": sum(b["dropped"] for b in brackets.values()),
             "n_unmatched_edges": len(unmatched), "unmatched_edges": unmatched[:30], "gaps": gaps,
             "worst": worst, "flag_counts": flag_counts, "differing_states": by_flag,
             "n_disagreements": len(disagreements), "disagreements": disagreements[:30]}
@@ -617,10 +640,15 @@ def main() -> None:
     parser.add_argument("--resets", type=int, default=0)
     parser.add_argument("--draws", type=int, default=0)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--max-brackets", type=int, default=MAX_BRACKETS)
     parser.add_argument("--out")
     args = parser.parse_args()
     for task in args.task:
-        row = trace_task(task, args.episodes, args.steps, args.every, args.grid, args.seed)
+        row = trace_task(task, args.episodes, args.steps, args.every, args.grid, args.seed,
+                         max_brackets=args.max_brackets)
+        if row["brackets_dropped"]:
+            print(f"WARNING {task}: {row['brackets_dropped']} brackets dropped past "
+                  f"{args.max_brackets} ({row['brackets']}): edges incomplete", flush=True)
         if args.resets:
             row |= trace_resets(task, args.resets, args.seed)
         if args.draws:
