@@ -47,11 +47,14 @@ class SawyerXYZEnv(abc.ABC):
     def __init__(self, config: SawyerXYZConfig | None = None):
         self.config = config or SawyerXYZConfig()
         if self.config.impl == "warp":
-            # C MuJoCo's contacts for a box on a cylinder and similar pairs
-            # (docs/differences.md); applied before Warp builds a kernel.
+            # C MuJoCo's contacts for a box on a cylinder and similar pairs,
+            # and for shallow overlaps (docs/differences.md); applied before
+            # Warp builds a kernel.
+            from metaworld_mjx.warp_gjk import patch_warp_gjk_intersect
             from metaworld_mjx.warp_multiccd import patch_warp_convex_search
 
             patch_warp_convex_search()
+            patch_warp_gjk_intersect()
         self._mj_model = mjx_env.load_mj_model(
             str(self.xml_path),
             timestep=self.config.sim_dt,
@@ -79,6 +82,8 @@ class SawyerXYZEnv(abc.ABC):
         self._leftclaw_body_id = mjx_env.body_id(m, "leftclaw")
         self._rightpad_body_id = mjx_env.body_id(m, "rightpad")
         self._leftpad_body_id = mjx_env.body_id(m, "leftpad")
+        self._leftpad_geom_id = mjx_env.geom_id(m, "leftpad_geom")
+        self._rightpad_geom_id = mjx_env.geom_id(m, "rightpad_geom")
         self._right_ee_site_id = mjx_env.site_id(m, "rightEndEffector")
         self._left_ee_site_id = mjx_env.site_id(m, "leftEndEffector")
         self._obj_qposadr = int(m.jnt_qposadr[-1])
@@ -186,6 +191,13 @@ class SawyerXYZEnv(abc.ABC):
         claw_pos = mjx_env.body_xpos(data, bodies)
         dist = jnp.linalg.norm(claw_pos[0] - claw_pos[1])
         return jnp.clip(dist / 0.1, 0.0, 1.0)
+
+    def _touching_object(self, data: mjx.Data, object_geom_id: int) -> jax.Array:
+        """Meta-World's ``touching_object``: both pads push on the geom (each
+        pad's contacts with it carry a positive force)."""
+        left = mjx_env.contact_force(data, self._leftpad_geom_id, object_geom_id)
+        right = mjx_env.contact_force(data, self._rightpad_geom_id, object_geom_id)
+        return (left > 0) & (right > 0)
 
     def _hand_pos(self, data: mjx.Data) -> jax.Array:
         return data.xpos[self._hand_body_id]
