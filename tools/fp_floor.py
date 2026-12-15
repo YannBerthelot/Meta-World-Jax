@@ -8,8 +8,10 @@ Meta-World 3.1.2 on C MuJoCo (float64), with the same frozen reset vectors
 reset (joint positions and velocities, the mocap's pose) to float32 and
 recomputes the first observation. Success rates are compared with a 90%
 Newcombe interval and mean returns with a 90% Welch interval, as
-same_policy.py and report.py compare Meta-World with the port: the spread
-seen here is the floor a float32 port's closed-loop results can be held to.
+same_policy.py and report.py compare Meta-World with the port, and, since
+both sides run the same reset vectors, episode by episode ("paired", as
+same_policy.py --paired compares the port): the spread seen here is the
+floor a float32 port's closed-loop results can be held to.
 
     python tools/fp_floor.py --task push-back-v3 --episodes 256 --out floor.jsonl
 """
@@ -24,7 +26,7 @@ import time
 import numpy as np
 
 from checkout import committed
-from same_policy import _environment, metaworld_side, newcombe
+from same_policy import _environment, metaworld_side, newcombe, paired
 
 
 def rounded_reset(env) -> np.ndarray:
@@ -61,9 +63,13 @@ def main() -> None:
     commit = committed()  # before the run: a refusal costs nothing
     for task in arguments.task:
         start = time.time()
-        plain = metaworld_side(task, arguments.episodes, arguments.steps, arguments.seed)
+        plain_record, rounded_record = {}, {}
+        plain = metaworld_side(
+            task, arguments.episodes, arguments.steps, arguments.seed, record=plain_record
+        )
         rounded = metaworld_side(
-            task, arguments.episodes, arguments.steps, arguments.seed, rounded_reset
+            task, arguments.episodes, arguments.steps, arguments.seed, rounded_reset,
+            record=rounded_record,
         )
         low, high = newcombe(
             plain["successes"], plain["episodes"], rounded["successes"], rounded["episodes"]
@@ -74,6 +80,8 @@ def main() -> None:
             "seed": arguments.seed, "float64": plain, "float32_reset": rounded,
             "success_diff_ci90": [round(low, 4), round(high, 4)],
             "return_diff_ci90": [round(rlow, 4), round(rhigh, 4)],
+            # Episode by episode (same reset vectors): what the rounding moves.
+            "paired": paired(plain_record, rounded_record),
             "seconds": round(time.time() - start, 1),
         }
         print(

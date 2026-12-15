@@ -109,10 +109,39 @@ def summarise(success: np.ndarray, returns: np.ndarray) -> dict:
     }
 
 
+def paired(a: dict, b: dict) -> dict:
+    """b against a episode by episode, both run from the same reset vectors
+    (records filled by metaworld_side and mjx_side): episodes whose success
+    differs, and the mean return difference with a 90% interval (paired, so
+    the spread between reset vectors cancels), relative to a's mean return."""
+    sa, sb = a["success"].any(axis=1), b["success"].any(axis=1)
+    n = sa.size
+    gained, lost = int((sb & ~sa).sum()), int((sa & ~sb).sum())
+    rate = (gained - lost) / n
+    se = math.sqrt(max(gained + lost - (gained - lost) ** 2 / n, 0.0)) / n
+    diff, mean = b["returns"] - a["returns"], a["returns"].mean()
+    half = 1.645 * diff.std(ddof=1) / math.sqrt(n)
+    return {
+        "episodes": n,
+        "success_gained": gained,
+        "success_lost": lost,
+        "success_diff_ci90": [round(rate - 1.645 * se, 4), round(rate + 1.645 * se, 4)],
+        "return_diff_ci90": [
+            round(float((diff.mean() - half) / mean), 4),
+            round(float((diff.mean() + half) / mean), 4),
+        ],
+        "return_gap_median": float(np.median(np.abs(diff)) / mean),
+        "episodes_return_within_1pct": int(
+            (np.abs(diff) <= 0.01 * np.abs(a["returns"])).sum()
+        ),
+    }
+
+
 def metaworld_side(
-    task: str, episodes: int, steps: int, seed: int, after_reset=None
+    task: str, episodes: int, steps: int, seed: int, after_reset=None, record=None
 ) -> dict:
-    """after_reset(env) -> obs, if given, runs after each reset (tools/fp_floor.py)."""
+    """after_reset(env) -> obs, if given, runs after each reset (tools/fp_floor.py);
+    record, if given, gets the episodes' success, returns and reset vectors."""
     import metaworld.env_dict as env_dict
     import metaworld.policies as policies
 
@@ -128,12 +157,14 @@ def metaworld_side(
     policy = policies.ENV_POLICY_MAP[task]()
     success = np.zeros((episodes, steps), dtype=bool)
     returns = np.zeros(episodes)
+    vectors = []
     for episode in range(episodes):
         # As Meta-World's benchmarks do: draw the task's reset vector with an
         # unfrozen reset, freeze it (set_task), and reset the episode from it.
         env._freeze_rand_vec = False
         env.reset()
         env._freeze_rand_vec = True
+        vectors.append(env._last_rand_vec.copy())
         obs, _ = env.reset()
         if after_reset is not None:
             obs = after_reset(env)
@@ -141,12 +172,17 @@ def metaworld_side(
             obs, reward, _, _, info = env.step(policy.get_action(obs))
             returns[episode] += reward
             success[episode, t] = bool(info["success"])
+    if record is not None:
+        record.update(success=success, returns=returns, vectors=np.stack(vectors))
     return summarise(success, returns)
 
 
 def mjx_side(
-    task: str, episodes: int, steps: int, seed: int, overrides: dict
+    task: str, episodes: int, steps: int, seed: int, overrides: dict,
+    rand_vecs=None, record=None,
 ) -> dict:
+    """rand_vecs, if given: the episodes' reset vectors (Meta-World's, for a
+    paired run); record, if given, gets the episodes' success and returns."""
     import metaworld.policies as policies
 
     from metaworld_mjx import make
@@ -161,7 +197,11 @@ def mjx_side(
     reset = jax.jit(jax.vmap(env.reset))
     step = jax.jit(jax.vmap(env.step))
     policy = policies.ENV_POLICY_MAP[task]()
-    state = reset(jax.random.split(jax.random.key(seed), episodes))
+    keys = jax.random.split(jax.random.key(seed), episodes)
+    if rand_vecs is None:
+        state = reset(keys)
+    else:
+        state = reset(keys, jnp.asarray(rand_vecs, dtype=jnp.float32))
     success = np.zeros((episodes, steps), dtype=bool)
     returns = np.zeros(episodes)
     for t in range(steps):
@@ -170,6 +210,8 @@ def mjx_side(
         state = step(state, jnp.asarray(actions))
         returns += np.asarray(state.reward, dtype=np.float64)
         success[:, t] = np.asarray(state.metrics["success"]) > 0.5
+    if record is not None:
+        record.update(success=success, returns=returns)
     return summarise(success, returns)
 
 
@@ -183,23 +225,33 @@ def main() -> None:
     parser.add_argument(
         "--config", nargs="+", default=["default"], choices=sorted(CONFIGS)
     )
+    parser.add_argument(
+        "--paired",
+        action="store_true",
+        help="the port resets from Meta-World's reset vectors, episode by episode",
+    )
     parser.add_argument("--out", help="append one JSON line per comparison")
     arguments = parser.parse_args()
     commit = committed()  # before the run: a refusal costs nothing
 
     start = time.time()
+    mw_record = {}
     reference = metaworld_side(
-        arguments.task, arguments.episodes, arguments.steps, arguments.seed
+        arguments.task, arguments.episodes, arguments.steps, arguments.seed,
+        record=mw_record,
     )
     reference["seconds"] = round(time.time() - start, 1)
     for name in arguments.config:
         start = time.time()
+        port_record = {}
         port = mjx_side(
             arguments.task,
             arguments.episodes,
             arguments.steps,
             arguments.seed,
             CONFIGS[name],
+            rand_vecs=mw_record["vectors"] if arguments.paired else None,
+            record=port_record,
         )
         port["seconds"] = round(time.time() - start, 1)
         low, high = newcombe(
@@ -226,6 +278,7 @@ def main() -> None:
             "success_diff_ci90": [round(low, 4), round(high, 4)],
             "margin": arguments.margin,
             "verdict": verdict,
+            "paired": paired(mw_record, port_record) if arguments.paired else None,
         }
         print(
             f"{arguments.task:24s} {name:9s}"

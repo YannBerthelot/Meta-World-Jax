@@ -37,3 +37,24 @@ def test_rounded_reset_moves_the_state_by_float32_rounding_only():
     np.testing.assert_allclose(env.data.qpos, qpos, rtol=2**-23, atol=0)
     np.testing.assert_array_equal(obs[18:36], obs[:18])
     np.testing.assert_allclose(obs[:18], env._get_curr_obs_combined_no_goal())
+
+
+def test_paired_comparison_counts_episodes_and_cancels_the_spread_between_resets():
+    """Catches a paired comparison that pools episodes instead of differencing
+    them (the spread between reset vectors would widen the interval), or that
+    miscounts the episodes whose success differs."""
+    from same_policy import paired
+
+    steps = np.zeros((4, 3), dtype=bool)
+    a = {"success": steps.copy(), "returns": np.array([100.0, 200.0, 300.0, 400.0])}
+    a["success"][:, 2] = True
+    b = {"success": a["success"].copy(), "returns": a["returns"] + 2.5}
+    b["success"][0] = False  # one episode lost
+
+    result = paired(a, b)
+
+    assert (result["success_gained"], result["success_lost"]) == (0, 1)
+    # Every episode 2.5 higher: 1% of the mean 250, and no spread to widen it.
+    assert result["return_diff_ci90"] == [0.01, 0.01]
+    # Within 1% of its own return: 2.5 <= 3 and 4, not <= 1 and 2.
+    assert result["episodes_return_within_1pct"] == 2
