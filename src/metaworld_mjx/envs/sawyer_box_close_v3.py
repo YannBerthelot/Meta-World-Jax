@@ -23,6 +23,16 @@ class SawyerBoxCloseEnvV3(SawyerXYZEnv):
         self._goal_site_id = mjx_env.site_id(self._mj_model, "goal")
         self._box_z = jnp.array(0.02, dtype=jnp.float32)
 
+    def _uses_metaworld_double_reset(self) -> bool:
+        # Meta-World's second reset_model (sawyer_box_close_v3.py) settles the
+        # hand with the box already moved and the lid back at its model pose;
+        # the box tilts the lid in every reset (its quaternion by over 1e-3
+        # in 22 of 64, C MuJoCo) and knocks it over in 3 (0.18), and
+        # _set_obj_xyz puts back only the lid's position. Settled once, the
+        # port's lid started untilted: first observation 1.6e-3 off (median),
+        # 0.18 at most; settled as Meta-World does, 9.2e-4 and 9.4e-3.
+        return True
+
     @property
     def xml_path(self):
         return sawyer_xml_path("sawyer_box.xml")
