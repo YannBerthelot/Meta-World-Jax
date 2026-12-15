@@ -35,13 +35,14 @@ CONFIGS = {
     # make()'s defaults: what a user trains with.
     "default": {},
     # Meta-World's own solver settings (Newton, 50 iterations, 50 line-search
-    # iterations, from the model files). The gripper pads' 1 mm contact
-    # margins stay zeroed: MuJoCo Warp refuses a margin on a pair that takes
-    # multi-point contacts, which Meta-World's models leave on.
+    # iterations, from the model files).
     "metaworld": {
         "solver_iterations": 50,
         "ls_iterations": 50,
     },
+    # make()'s defaults with the gripper's 1 mm contact margins zeroed, as
+    # metaworld-mjx had them before warp_margins: the A/B of that change.
+    "zeroed_margins": {"zero_geom_margins": True},
 }
 
 

@@ -38,7 +38,7 @@ class SawyerXYZConfig:
     hand_reset_steps: int = 50
     solver_iterations: int = 6
     ls_iterations: int = 6
-    zero_geom_margins: bool = True
+    zero_geom_margins: bool = False
 
 
 class SawyerXYZEnv(abc.ABC):
@@ -46,21 +46,25 @@ class SawyerXYZEnv(abc.ABC):
 
     def __init__(self, config: SawyerXYZConfig | None = None):
         self.config = config or SawyerXYZConfig()
+        zero_geom_margins = self.config.zero_geom_margins
         if self.config.impl == "warp":
             # C MuJoCo's contacts for a box on a cylinder and similar pairs,
             # and for shallow overlaps (docs/differences.md); applied before
             # Warp builds a kernel.
             from metaworld_mjx.warp_gjk import patch_warp_gjk_intersect
+            from metaworld_mjx.warp_margins import patch_warp_margin_check
             from metaworld_mjx.warp_multiccd import patch_warp_convex_search
 
             patch_warp_convex_search()
             patch_warp_gjk_intersect()
+            # Meta-World's margins where Warp takes them as C MuJoCo does.
+            zero_geom_margins |= not patch_warp_margin_check()
         self._mj_model = mjx_env.load_mj_model(
             str(self.xml_path),
             timestep=self.config.sim_dt,
             solver_iterations=self.config.solver_iterations,
             ls_iterations=self.config.ls_iterations,
-            zero_geom_margins=self.config.zero_geom_margins,
+            zero_geom_margins=zero_geom_margins,
         )
         self._reset_mocap_welds(self._mj_model)
         self._mjx_model = mjx.put_model(self._mj_model, impl=self.config.impl)

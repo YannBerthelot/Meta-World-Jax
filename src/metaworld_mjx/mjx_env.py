@@ -32,9 +32,13 @@ def load_mj_model(
     timestep: float | None = None,
     solver_iterations: int = 6,
     ls_iterations: int = 6,
-    zero_geom_margins: bool = True,
+    zero_geom_margins: bool = False,
 ) -> mujoco.MjModel:
-    """Load and patch a MuJoCo model for MJX-Warp compatibility."""
+    """Load a MuJoCo model with this package's settings: native CCD off and
+    the solver's iterations. Meta-World's 1 mm gripper margins are kept unless
+    zero_geom_margins; MuJoCo Warp takes them only once warp_margins is
+    applied (SawyerXYZEnv applies it, and zeroes them where it cannot), and
+    put_model refuses them otherwise."""
     model = mujoco.MjModel.from_xml_path(xml_path)
     if timestep is not None:
         model.opt.timestep = timestep
@@ -45,6 +49,9 @@ def load_mj_model(
     # (deepest) depth; the primitive collider keeps per-point depths like
     # MuJoCo C. Warp ignores this flag otherwise.
     model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_NATIVECCD
+    # Meta-World's gripper boxes have a 1 mm margin; MuJoCo Warp takes it
+    # once warp_margins is applied. Zeroed only on request, or where that
+    # patch does not hold.
     if zero_geom_margins:
         model.geom_margin[:] = 0.0
     return model
