@@ -3,15 +3,18 @@
 Meta-World's push-v3 expert grasps the puck (a cylinder) between the box
 pads and holds it; the gripper's opening (observation index 3) then shows how
 deep the pads settle. This runs the expert in Meta-World's own simulation
-under four settings, and on metaworld-mjx, and reports the median reading
-over the steps after --held-from (when the puck is held) and, in C MuJoCo,
-the mean number of contacts between the pads and the puck:
+under five settings, and on metaworld-mjx with and without the gripper's
+margins, and reports the median reading over the steps after --held-from
+(when the puck is held) and, in C MuJoCo, the mean number of contacts
+between the pads and the puck:
 
 - Meta-World as shipped;
-- with this package's changes to the model (margins zeroed, native CCD off,
-  6 solver and line-search iterations);
+- with this package's changes to the model (native CCD off, 6 solver and
+  line-search iterations);
+- the same, with the gripper's 1 mm margins zeroed, as this package had
+  them before warp_margins;
 - the same, with C MuJoCo's multi-point search for convex pairs off
-  (``mjDSBL_MULTICCD``): one contact per pad, as MuJoCo Warp gives;
+  (``mjDSBL_MULTICCD``): one contact per pad, as unpatched MuJoCo Warp gives;
 - Meta-World as shipped with only that search off.
 
     python tools/held_grip.py --episodes 8
@@ -33,6 +36,7 @@ TASK = "push-v3"
 SETTINGS = {
     "metaworld": (),
     "port_settings": ("port",),
+    "port_settings_zeroed_margins": ("port", "zeroed_margins"),
     "port_settings_no_multiccd": ("port", "no_multiccd"),
     "metaworld_no_multiccd": ("no_multiccd",),
 }
@@ -50,10 +54,11 @@ def c_side(settings, episodes: int, steps: int, held_from: int, seed: int):
     env.seed(seed)
     model = env.model
     if "port" in settings:
-        model.geom_margin[:] = 0.0
         model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_NATIVECCD
         model.opt.iterations = 6
         model.opt.ls_iterations = 6
+    if "zeroed_margins" in settings:
+        model.geom_margin[:] = 0.0
     if "no_multiccd" in settings:
         model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_MULTICCD
     geom = mujoco.mjtObj.mjOBJ_GEOM
@@ -77,13 +82,18 @@ def c_side(settings, episodes: int, steps: int, held_from: int, seed: int):
     return float(np.median(readings)), float(np.mean(contacts))
 
 
-def warp_side(episodes: int, steps: int, held_from: int, seed: int) -> float:
+def warp_side(
+    episodes: int, steps: int, held_from: int, seed: int, zeroed_margins: bool
+) -> float:
     import metaworld.policies as policies
 
     from metaworld_mjx import make
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig
 
-    env = make(TASK, config=SawyerXYZConfig(partially_observable=False))
+    config = SawyerXYZConfig(
+        partially_observable=False, zero_geom_margins=zeroed_margins
+    )
+    env = make(TASK, config=config)
     reset = jax.jit(jax.vmap(env.reset))
     step = jax.jit(jax.vmap(env.step))
     policy = policies.ENV_POLICY_MAP[TASK]()
@@ -120,9 +130,10 @@ def main() -> None:
         reading, contacts = c_side(settings, *run)
         row[name] = {"gripper_reading_median": reading, "pad_puck_contacts": contacts}
         print(f"C MuJoCo, {name:28s} reading {reading:.3f}  contacts {contacts:.1f}")
-    reading = warp_side(*run)
-    row["warp"] = {"gripper_reading_median": reading}
-    print(f"MuJoCo Warp, metaworld-mjx       reading {reading:.3f}")
+    for name, zeroed in (("warp", False), ("warp_zeroed_margins", True)):
+        reading = warp_side(*run, zeroed_margins=zeroed)
+        row[name] = {"gripper_reading_median": reading}
+        print(f"MuJoCo Warp, {name:28s} reading {reading:.3f}")
     if arguments.out:
         with open(arguments.out, "a") as handle:
             handle.write(json.dumps(row) + "\n")

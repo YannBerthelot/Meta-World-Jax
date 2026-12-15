@@ -32,7 +32,7 @@ def load_mj_model(
     timestep: float | None = None,
     solver_iterations: int = 6,
     ls_iterations: int = 6,
-    zero_geom_margins: bool = True,
+    zero_geom_margins: bool = False,
 ) -> mujoco.MjModel:
     """Load and patch a MuJoCo model for MJX-Warp compatibility."""
     model = mujoco.MjModel.from_xml_path(xml_path)
@@ -45,6 +45,9 @@ def load_mj_model(
     # (deepest) depth; the primitive collider keeps per-point depths like
     # MuJoCo C. Warp ignores this flag otherwise.
     model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_NATIVECCD
+    # Meta-World's gripper boxes have a 1 mm margin; MuJoCo Warp takes it
+    # once warp_margins is applied. Zeroed only on request, or where that
+    # patch does not hold.
     if zero_geom_margins:
         model.geom_margin[:] = 0.0
     return model
