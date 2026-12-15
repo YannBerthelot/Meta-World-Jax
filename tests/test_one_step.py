@@ -17,7 +17,7 @@ from metaworld_mjx import make
 from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig
 from one_step import reference_states
 
-TASKS = ["assembly-v3", "pick-place-v3", "peg-insert-side-v3"]
+TASKS = ["assembly-v3", "pick-place-v3", "peg-insert-side-v3", "stick-push-v3"]
 
 
 @pytest.mark.parametrize("task", TASKS)

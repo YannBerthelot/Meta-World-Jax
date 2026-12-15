@@ -32,9 +32,13 @@ def load_mj_model(
     timestep: float | None = None,
     solver_iterations: int = 6,
     ls_iterations: int = 6,
-    zero_geom_margins: bool = True,
+    zero_geom_margins: bool = False,
 ) -> mujoco.MjModel:
-    """Load and patch a MuJoCo model for MJX-Warp compatibility."""
+    """Load a MuJoCo model with this package's settings: native CCD off and
+    the solver's iterations. Meta-World's 1 mm gripper margins are kept unless
+    zero_geom_margins; MuJoCo Warp takes them only once warp_margins is
+    applied (SawyerXYZEnv applies it, and zeroes them where it cannot), and
+    put_model refuses them otherwise."""
     model = mujoco.MjModel.from_xml_path(xml_path)
     if timestep is not None:
         model.opt.timestep = timestep
@@ -45,6 +49,9 @@ def load_mj_model(
     # (deepest) depth; the primitive collider keeps per-point depths like
     # MuJoCo C. Warp ignores this flag otherwise.
     model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_NATIVECCD
+    # Meta-World's gripper boxes have a 1 mm margin; MuJoCo Warp takes it
+    # once warp_margins is applied. Zeroed only on request, or where that
+    # patch does not hold.
     if zero_geom_margins:
         model.geom_margin[:] = 0.0
     return model
@@ -158,6 +165,42 @@ def _raise_overflow(contacts, contact_room, rows, row_room) -> None:
             f" {np.max(rows)} constraint rows and has room for"
             f" {np.min(row_room)}. Pass a larger njmax in SawyerXYZConfig."
         )
+
+
+_CONTACT_ROW_TYPES = tuple(
+    int(t)
+    for t in (
+        mujoco.mjtConstraint.mjCNSTR_CONTACT_FRICTIONLESS,
+        mujoco.mjtConstraint.mjCNSTR_CONTACT_PYRAMIDAL,
+        mujoco.mjtConstraint.mjCNSTR_CONTACT_ELLIPTIC,
+    )
+)
+
+
+def contact_force(data: mjx.Data, geom: int, other: int) -> jax.Array:
+    """Sum, over the contacts between two geoms, of the force on each
+    contact's first constraint row: Meta-World's
+    ``efc_force[contact.efc_address]`` (``SawyerXYZEnv.touching_object``),
+    the normal force under its elliptic cones.
+
+    Under vmap MuJoCo Warp keeps one contact buffer for all the worlds, in
+    which a world cannot tell its own contacts. Its constraint rows are its
+    own, though, and each contact row names its contact in that buffer
+    (``efc_id``), so the sum runs over the world's rows: a row counts when
+    it is a contact's first (``contact.efc_address[efc_id, 0]`` is the row)
+    and that contact is between the two geoms. Works under vmap and jit.
+    """
+    impl = data._impl  # MJX's MuJoCo Warp fields: contacts and constraint rows
+    rows = jnp.arange(impl.efc__force.shape[-1])
+    is_contact_row = (rows < impl.nefc) & jnp.isin(
+        impl.efc__type, jnp.array(_CONTACT_ROW_TYPES)
+    )
+    contact = jnp.where(is_contact_row, impl.efc__id, 0)
+    pair = impl.contact__geom[contact]
+    between = jnp.any(pair == geom, axis=-1) & jnp.any(pair == other, axis=-1)
+    first_row = impl.contact__efc_address[contact, 0] == rows
+    counted = is_contact_row & first_row & between
+    return jnp.sum(jnp.where(counted, impl.efc__force, 0.0), axis=-1)
 
 
 def _quat_mul(a: jax.Array, b: jax.Array) -> jax.Array:
