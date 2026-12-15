@@ -195,3 +195,20 @@ only renders show it.
   states; after the fix, in none.
 - **The model files are Meta-World's, byte for byte.** The port had added a
   camera to `xyz_base.xml`; it is removed (no effect on physics).
+- **The hand's weld to its mocap target** (fixed in efdf092, `warp_weld`).
+  C MuJoCo 3.10 subtracts Jdot v from a weld row's reference acceleration,
+  with the state's own body velocities (`mj_Jdotv`). MuJoCo Warp 3.10 read
+  the previous substep's velocities (its `make_constraint` runs before
+  `com_vel`) and took the wrong sign in part of the rotational term (fixed
+  in Warp 3.12); the patch puts both as C has them. From C's inputs,
+  Warp's weld rows departed from C's in all 50 tasks (`tools/stage_diff.py`,
+  4,294 of 15,000 states, per task worst median 0.29, up to 15.9 on
+  window-close); after, in 3 states (largest 6e-4). The hand ended the
+  50-step hand reset 1.5e-4 m from Meta-World's (1.8e-4 on faucet-close,
+  2.2e-4 on window-close); after, the reset observation is Meta-World's to
+  2e-7, but for push and reach (5.5e-6, the puck's quaternion) and
+  window-close (6e-5, open). One step from Meta-World's states, the largest
+  hand gap went from 3.6e-5 to 3.1e-7 on reach, 4.2e-4 to 3.6e-7 on
+  faucet-close, 2.8e-3 to 8.4e-4 on window-close; the largest reward gap
+  from 1.6e-3 to 1.2e-5, 3.1e-3 to 8.2e-6 and 3.7e-2 to 5.1e-3 (bob CPU,
+  `docs/data/one-step-cpu-weld.jsonl`, `drift-cpu-weld.jsonl`).

@@ -29,6 +29,10 @@ Results change against MTCWorldMJX on these tasks:
   Meta-World's rejection loop does (29 of 100,000 draws changed).
 - `ML1(seed=None)`: the test goals are drawn with seed 1 and the train goals
   with seed 0; both used to be the same 50 goals.
+- Every task: the hand follows its mocap target as C MuJoCo 3.10's weld
+  does (MuJoCo Warp patched, `warp_weld`); the hand's position after reset
+  moves by about 1.5e-4 m, to within 1.5e-7 m of Meta-World's (6e-5 on
+  window-close-v3).
 
 New: vector environments return the observation that ended an episode in
 `info["final_obs"]`, the done lanes marked in `info["_final_obs"]`, as

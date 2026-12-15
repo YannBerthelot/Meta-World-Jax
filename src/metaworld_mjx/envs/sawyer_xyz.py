@@ -50,16 +50,10 @@ class SawyerXYZEnv(abc.ABC):
             # C MuJoCo's contacts for a box on a cylinder and similar pairs,
             # and for shallow overlaps, and C 3.10's box-box contacts
             # (docs/differences.md); applied before Warp builds a kernel.
-            from metaworld_mjx.warp_boxbox import patch_warp_box_box
-            from metaworld_mjx.warp_gjk import patch_warp_gjk_intersect
-            from metaworld_mjx.warp_margins import patch_warp_margin_check
-            from metaworld_mjx.warp_multiccd import patch_warp_convex_search
+            from metaworld_mjx.warp_patches import apply_warp_patches
 
-            patch_warp_convex_search()
-            patch_warp_gjk_intersect()
-            patch_warp_box_box()
             # Meta-World's margins where Warp takes them as C MuJoCo does.
-            zero_geom_margins |= not patch_warp_margin_check()
+            zero_geom_margins |= not apply_warp_patches()["margins"]
         self._mj_model = mjx_env.load_mj_model(
             str(self.xml_path),
             timestep=self.config.sim_dt,
