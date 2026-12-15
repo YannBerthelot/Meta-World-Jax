@@ -45,13 +45,24 @@ the CPU, slowly.
   off, with a warning, if Warp built a kernel before metaworld-mjx was
   imported. Without the margins patch the environment zeroes the margins.
   What each does and what it fixed is under "Fixed in this fork".
-- **Float32 noise floor.** What float32 rounding of the start state alone does
-  to Meta-World's own expert is measured by `tools/fp_floor.py`; the result is
-  to be added to checks.md ("Float32 noise floor").
+- **Float32 noise floor.** Rounding Meta-World's start state to float32
+  (`tools/fp_floor.py`) changes no episode's success on the 50 tasks and keeps
+  48 tasks' mean return within 5%; checks.md ("Episode by episode, and the
+  float32 noise floor") reads the port against it.
 - **Runs on a GPU are not repeatable.** The same inputs, run twice, diverge on
   an L40S (reach-v3 and push-v3 from step 395 with one world, from step 1 with
   16; drawer-open-v3 by 3e-7); on the CPU they repeat bit for bit. A single run
-  is one draw (checks.md).
+  is one draw (checks.md). The cause is MuJoCo Warp's: it hands out contact and
+  constraint slots with atomic counters, so their order changes from run to
+  run, and it sums forces, inertia and the solver's products with float atomic
+  adds, whose order changes the last bits. MuJoCo 3.10's Warp has no way to
+  fix the order (XLA's deterministic ops do not reach Warp's kernels). MuJoCo
+  Warp 4.1 adds one, `opt.deterministic = DeterminismType.ALL` (sorted contacts,
+  canonical constraint rows, order-invariant atomics; upstream issues 562 and
+  1925), with an open issue under CUDA graph capture at 1,024 worlds or more
+  (2090). Using it means moving this package, and its oracle, to MuJoCo 4.1.
+  For bitwise repeatable runs today, use Warp's CPU backend
+  (`JAX_PLATFORMS=cpu`).
 
 ## Contacts
 
