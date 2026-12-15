@@ -60,11 +60,9 @@ STATE_FIELDS = (
     "qpos", "qvel", "act", "ctrl", "mocap_pos", "mocap_quat",
     "qacc_warmstart", "qfrc_applied", "xfrc_applied",
 )
-# Read by unpatched Warp's make_constraint (the Jdot v of weld and connect
-# rows) before its fwd_velocity computes them: in a run, the last forward's
-# values. The port's step ends with mjx.forward, so a step's first substep has
-# the current state's, the others the previous substep's (Meta-World's data
-# holds those). With warp_weld, com_vel computes them first, as C does.
+# Read by Warp's make_constraint (the Jdot v of weld and connect rows). Warp
+# 4.1's fwd_position computes them first when such rows exist
+# (forward.needs_eq_com_vel), as C does; carried in from C's state all the same.
 LAGGED_FIELDS = ("cvel", "cdof_dot")
 # The floor's move: 2**-20 relative is 8 roundings of float32 (eps 2**-23).
 PERTURBATION = 2.0**-20
@@ -121,7 +119,7 @@ def _islands(W, m, d):
 
 
 def _make_constraint(W, m, d):
-    if W.patches.get("weld"):  # warp_weld's fwd_position: velocities first
+    if W.forward.needs_eq_com_vel(m):  # Warp 4.1's fwd_position: velocities first
         W.smooth.com_vel(m, d)
     W.constraint.make_constraint(m, d)
     _islands(W, m, d)
@@ -165,7 +163,7 @@ STAGES = (
           # Rows' velocity and reference acceleration: C's mj_referenceConstraint
           # here, after mj_comVel (its weld and connect rows subtract Jdot v);
           # Warp's make_constraint, with the cvel and cdof_dot its data holds
-          # (with warp_weld, the state's own: _make_constraint).
+          # (the state's own, as Warp 4.1's fwd_position: _make_constraint).
           rows=("vel", "aref"), prepare=_make_constraint),
     Stage("actuation", (mujoco.mj_fwdActuation,), _warp_calls("forward.fwd_actuation"),
           ("actuator_force", "qfrc_actuator")),
