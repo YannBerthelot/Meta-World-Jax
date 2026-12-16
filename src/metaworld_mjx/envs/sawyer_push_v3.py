@@ -12,7 +12,7 @@ from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
 from metaworld_mjx.envs._helpers import (
     as_f32,
-    calibrate_hand_settle_geom_z_offset,
+    calibrate_hand_settle_offset,
     geom_quat_xyzw,
     push_xy_positions_from_rand_vec,
     sample_hstack_rand_vec,
@@ -78,13 +78,13 @@ class SawyerPushEnvV3(_PushXYResetMixin, SawyerXYZEnv):
         self._obj_body_id = mjx_env.body_id(self._mj_model, "obj")
         self._obj_geom_id = mjx_env.geom_id(self._mj_model, "objGeom")
         self._goal_site_id = mjx_env.site_id(self._mj_model, "goal")
-        self._geom_z_offset = calibrate_hand_settle_geom_z_offset(
+        self._geom_z_offset = calibrate_hand_settle_offset(
             self._mj_model,
             self._mjx_model,
             self._init_qpos,
             self._init_qvel,
             self.hand_init_pos(),
-            self._obj_geom_id,
+            lambda data: data.geom_xpos[self._obj_geom_id, 2],
             hand_reset_steps=self.config.hand_reset_steps,
             frame_skip=self.config.frame_skip,
             settle_hand=self._settle_hand,

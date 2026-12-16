@@ -192,11 +192,15 @@ difference is documented.
   same sample for the same seed. Given Meta-World's reset vector
   (`reset(key, rand_vec)`), the first observation is Meta-World's to a median
   of 2.0e-7 over the 50 tasks (GPU); the largest is disassemble-v3's, below.
-- **Pucks settled by the hand, push-v3 and push-wall-v3.** Meta-World places
-  the puck at the height it settles to while the hand is reset. On Warp it
-  settles about a hundredth of a millimetre elsewhere; the port measures that
-  offset once, with C MuJoCo, when the task is built, and adds it. This is the
-  only place where C MuJoCo runs, and only at construction.
+- **Values read right after the hand settle, push-v3, push-wall-v3 and
+  peg-insert-side-v3.** Meta-World places push's puck at the height it settles
+  to while the hand is reset, and peg-insert-side reads its peg head there,
+  after the peg drops onto the table (C MuJoCo 4.1 slides it 1.0e-5 m in x as it
+  lands, from friction that grows out of rounding; C 3.10 and Warp, 8e-9 m). On
+  Warp both come out about a hundredth of a millimetre elsewhere; the port
+  measures each offset once, with C MuJoCo on Meta-World's own model, when the
+  task is built, and adds it. These are the only places where C MuJoCo runs,
+  and only at construction.
 - **Reset vectors as Meta-World's benchmarks use them.** Meta-World's reset
   runs the task's reset twice. With a frozen vector (`set_task`, as in every
   MT and ML benchmark) both runs place the same task. Unfrozen, the two runs

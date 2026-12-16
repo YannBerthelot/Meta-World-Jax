@@ -7,7 +7,13 @@ from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
-from metaworld_mjx.envs._helpers import as_f32, sample_hstack_rand_vec, set_free_joint_xyz, site_quat_xyzw
+from metaworld_mjx.envs._helpers import (
+    as_f32,
+    calibrate_hand_settle_offset,
+    sample_hstack_rand_vec,
+    set_free_joint_xyz,
+    site_quat_xyzw,
+)
 from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
 from metaworld_mjx.utils import reward as reward_utils
 
@@ -26,6 +32,22 @@ class SawyerPegInsertionSideEnvV3(SawyerXYZEnv):
         self._brc2_site_id = mjx_env.site_id(self._mj_model, "bottom_right_corner_collision_box_2")
         self._tlc2_site_id = mjx_env.site_id(self._mj_model, "top_left_corner_collision_box_2")
         self._peg_geom_id = mjx_env.geom_id(self._mj_model, "peg")
+        # Meta-World reads the peg head right after the hand settle, the peg
+        # dropped from qpos0 onto the table. C MuJoCo 4.1 slides it 1.0e-5 m
+        # in x as it lands (friction growing from rounding; 3.10 and Warp,
+        # 8e-9 m), so the head is calibrated with C once, as push's puck is.
+        self._peg_head_offset = calibrate_hand_settle_offset(
+            self._mj_model,
+            self._mjx_model,
+            self._init_qpos,
+            self._init_qvel,
+            self.hand_init_pos(),
+            lambda data: data.site_xpos[self._peg_head_site_id],
+            hand_reset_steps=self.config.hand_reset_steps,
+            frame_skip=self.config.frame_skip,
+            settle_hand=self._settle_hand,
+            xml_path=self.xml_path,
+        )
 
     @property
     def xml_path(self):
@@ -66,6 +88,7 @@ class SawyerPegInsertionSideEnvV3(SawyerXYZEnv):
 
     def prepare_reset_state(self, model, data, reset_state):
         peg_head = mjx_env.site_xpos(data, jnp.array(self._peg_head_site_id))
+        peg_head = peg_head + self._peg_head_offset
         return model, data, {**reset_state, "peg_head_pos_init": peg_head}
 
     def sample_reset_state(self, rng):

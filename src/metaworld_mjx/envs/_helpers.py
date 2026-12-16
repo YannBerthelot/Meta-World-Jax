@@ -245,20 +245,21 @@ def set_free_joint_pos_zero_linear_vel(
     return data.replace(qpos=qpos, qvel=qvel)
 
 
-def calibrate_hand_settle_geom_z_offset(
+def calibrate_hand_settle_offset(
     mj_model: mujoco.MjModel,
     mjx_model: mjx.Model,
     init_qpos: jax.Array,
     init_qvel: jax.Array,
     hand_init_pos: jax.Array,
-    geom_id: int,
+    read: Callable,
     *,
     hand_reset_steps: int,
     frame_skip: int,
     settle_hand,
     xml_path: str | os.PathLike,
 ) -> jnp.ndarray:
-    """CPU-vs-warp geom-z offset after hand settle (init-time calibration).
+    """C minus Warp of ``read(data)`` after the hand settle (init-time
+    calibration), for a value Meta-World reads right after its hand settle.
 
     The C side settles Meta-World's own model, loaded from ``xml_path``, from
     mj_resetData's state, as Meta-World's reset does. Not ``mj_model``: the
@@ -276,11 +277,11 @@ def calibrate_hand_settle_geom_z_offset(
         steps=hand_reset_steps,
         frame_skip=frame_skip,
     )
-    cpu_z = float(mj_data.geom_xpos[geom_id, 2])
+    c_value = np.asarray(read(mj_data), dtype=np.float64)
     data = mjx_env.make_data(mj_model, mjx_model, qpos=init_qpos, qvel=init_qvel)
     data, _ = settle_hand(mjx_model, data)
-    warp_z = float(np.asarray(data.geom_xpos[geom_id, 2]))
-    return jnp.asarray(cpu_z - warp_z, dtype=jnp.float32)
+    warp_value = np.asarray(read(data), dtype=np.float64)
+    return jnp.asarray(c_value - warp_value, dtype=jnp.float32)
 
 
 def set_slide_joint_xy(data: mjx.Data, qposadr: int, qveladr: int, xy: jax.Array) -> mjx.Data:
