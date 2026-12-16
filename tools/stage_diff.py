@@ -60,11 +60,9 @@ STATE_FIELDS = (
     "qpos", "qvel", "act", "ctrl", "mocap_pos", "mocap_quat",
     "qacc_warmstart", "qfrc_applied", "xfrc_applied",
 )
-# Read by unpatched Warp's make_constraint (the Jdot v of weld and connect
-# rows) before its fwd_velocity computes them: in a run, the last forward's
-# values. The port's step ends with mjx.forward, so a step's first substep has
-# the current state's, the others the previous substep's (Meta-World's data
-# holds those). With warp_weld, com_vel computes them first, as C does.
+# Read by Warp's make_constraint (the Jdot v of weld and connect rows). Warp
+# 4.1's fwd_position computes them first when such rows exist
+# (forward.needs_eq_com_vel), as C does; carried in from C's state all the same.
 LAGGED_FIELDS = ("cvel", "cdof_dot")
 # The floor's move: 2**-20 relative is 8 roundings of float32 (eps 2**-23).
 PERTURBATION = 2.0**-20
@@ -77,10 +75,11 @@ RELATIVE = 1e-5
 # tolerance, 100 roundings at 1 m) and 1e-4 in the unit normal.
 CONTACT_ABSOLUTE = {"contact.pos": 1e-5, "contact.dist": 1e-5, "contact.normal": 1e-4}
 CONTACT_PARAMS = ("includemargin", "friction", "solref", "solimp", "dim")
+# C MuJoCo 4.1's mjContact fields (3.10's H went; adhesion and surfacevel came).
 CONTACT_FIELDS = (
-    "H", "dim", "dist", "efc_address", "elem", "exclude", "flex", "frame", "friction",
-    "geom", "geom1", "geom2", "includemargin", "mu", "pos", "solimp", "solref",
-    "solreffriction", "vert",
+    "adhesion", "dim", "dist", "efc_address", "elem", "exclude", "flex", "frame",
+    "friction", "geom", "geom1", "geom2", "includemargin", "mu", "pos", "solimp",
+    "solref", "solreffriction", "surfacevel", "vert",
 )
 # A row is never judged finer than 1e-2 of its field's largest scale, so
 # RELATIVE of that (1e-7): float32's resolution when rows share operands.
@@ -121,7 +120,7 @@ def _islands(W, m, d):
 
 
 def _make_constraint(W, m, d):
-    if W.patches.get("weld"):  # warp_weld's fwd_position: velocities first
+    if W.forward.needs_eq_com_vel(m):  # Warp 4.1's fwd_position: velocities first
         W.smooth.com_vel(m, d)
     W.constraint.make_constraint(m, d)
     _islands(W, m, d)
@@ -165,7 +164,7 @@ STAGES = (
           # Rows' velocity and reference acceleration: C's mj_referenceConstraint
           # here, after mj_comVel (its weld and connect rows subtract Jdot v);
           # Warp's make_constraint, with the cvel and cdof_dot its data holds
-          # (with warp_weld, the state's own: _make_constraint).
+          # (the state's own, as Warp 4.1's fwd_position: _make_constraint).
           rows=("vel", "aref"), prepare=_make_constraint),
     Stage("actuation", (mujoco.mj_fwdActuation,), _warp_calls("forward.fwd_actuation"),
           ("actuator_force", "qfrc_actuator")),
@@ -346,9 +345,9 @@ def _cost(model, d, qacc) -> float:
     scratch = mujoco.MjData(model)
     mujoco.mj_copyData(scratch, model, d)
     jar = _efc(d, "J", model.nv) @ qacc - d.efc_aref[: d.nefc]
-    cost = np.zeros(1)
-    mujoco.mj_constraintUpdate(model, scratch, jar, cost, 0)
-    return 0.5 * (_mul_m(model, d, qacc) - d.qfrc_smooth) @ (qacc - d.qacc_smooth) + cost[0]
+    cost = np.zeros((1, 1))  # MuJoCo 4's binding: jar (nefc, 1), cost (1, 1)
+    mujoco.mj_constraintUpdate(model, scratch, jar.reshape(-1, 1), cost)
+    return 0.5 * (_mul_m(model, d, qacc) - d.qfrc_smooth) @ (qacc - d.qacc_smooth) + cost[0, 0]
 
 
 def _inertial(model, ref, other, field):
@@ -610,15 +609,12 @@ def c_model(model, native_ccd: bool = True):
 
 def port_model(metaworld_model, xml_path):
     """This package's model for Meta-World's, as the environments load it
-    (SawyerXYZEnv.__init__ with make()'s defaults: margins zeroed only where
-    this package's Warp patches do not hold), with the bodies and sites
+    (SawyerXYZEnv.__init__ with make()'s defaults: margins kept), with the bodies and sites
     Meta-World's reset moved."""
     from metaworld_mjx import mjx_env
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
-    from metaworld_mjx.warp_patches import apply_warp_patches
-
     config = SawyerXYZConfig()
-    zero_geom_margins = config.zero_geom_margins or not apply_warp_patches()["margins"]
+    zero_geom_margins = config.zero_geom_margins
     model = mjx_env.load_mj_model(
         str(xml_path), timestep=config.sim_dt, solver_iterations=config.solver_iterations,
         ls_iterations=config.ls_iterations, zero_geom_margins=zero_geom_margins,

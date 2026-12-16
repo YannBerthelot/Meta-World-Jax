@@ -52,16 +52,22 @@ NATIVECCD = int(mujoco.mjtDisableBit.mjDSBL_NATIVECCD)
 #: Added by mjx.put_model for Warp, which has no constraint islands; C MuJoCo
 #: solves each island on its own (engine_forward.c, mj_fwdConstraint / solveIslandTask).
 ISLAND = int(mujoco.mjtDisableBit.mjDSBL_ISLAND)
+#: MuJoCo Warp's print when the solver stops at its iteration limit, which the
+#: port switches off (it runs 6 iterations on purpose); no physics reads it.
+from mujoco.mjx.third_party.mujoco_warp._src.types import OverflowType
+
+ITERATIONS_WARNING = int(OverflowType.ITERATIONS)
 #: The port's documented changes to Meta-World's model (docs/differences.md):
 #: field -> (the port's value, or for flags the bits it may add; where).
 DOCUMENTED = {
-    "geom_margin": (0.0, "Contacts: margins zeroed"),
     "opt.iterations": (6, "Solver: 6 Newton iterations"),
     "opt.ls_iterations": (6, "Solver: 6 line-search iterations"),
     "opt.disableflags": (
         NATIVECCD | ISLAND,
         "Contacts: native CCD off; Solver: no islands",
     ),
+    # For this flag field, the bits the port may remove.
+    "opt.warn_overflow": (ITERATIONS_WARNING, "Solver: no iteration-limit print"),
 }
 #: Goal-marker sites the port places differently from Meta-World (it moves the
 #: marker of the other goal away, Meta-World leaves it where the XML puts it).
@@ -101,7 +107,17 @@ ABSENT_REVIEWED = {
     "mesh_scale": "applied at compile to mesh_vert",
     "jnt_actuatorid": "C reads it to add actuator_damping/armature, all zero here",
     "tree_bodyadr": "C's sleeping (off) and islands",
+    # MuJoCo 4.
+    "actuator_outadr": "one force output an actuator (nout = nu): Warp's per-actuator fields",
+    "actuator_outnum": "one force output an actuator (nout = nu)",
+    "nout": "one force output an actuator (nout = nu)",
+    "mesh_extrema": "C's support-function shortcut; Warp searches its own way",
+    "geom_castshadow": "rendering only",
 }
+#: Fields that hold asset file paths and their sizes: MuJoCo 4 records the
+#: resolved paths, and the port loads its own copies of Meta-World's assets
+#: from its package, so they differ by install location only.
+PATH_FIELDS = ("paths", "npaths", "nbuffer", "mesh_pathadr", "tex_pathadr", "hfield_pathadr", "skin_pathadr")
 #: Field prefixes whose leading index is not mjOBJ_<PREFIX>.
 OBJECT_NAMES = {
     "jnt": "JOINT",
@@ -216,6 +232,9 @@ def _documented(field: str, reference: np.ndarray, port: np.ndarray) -> str | No
     if field == "opt.disableflags":
         added, removed = int(port) & ~int(reference), int(reference) & ~int(port)
         return where if not removed and not added & ~value else None
+    if field.startswith("opt.warn_overflow"):
+        added, removed = int(port) & ~int(reference), int(reference) & ~int(port)
+        return where if not added and not removed & ~value else None
     return where if np.all(port == value) else None
 
 
@@ -264,6 +283,8 @@ def compare(
     """
     differences = []
     for field in sorted(set(reference) | set(port)):
+        if field in PATH_FIELDS:
+            continue
         if field not in port:
             differences.append(_absent(field, reference[field]))
             continue
@@ -357,15 +378,45 @@ def metaworld_models(task: str, resets: int, seed: int):
 
 def with_documented_changes(model: mujoco.MjModel, config) -> mujoco.MjModel:
     """Meta-World's model with the changes docs/differences.md lists for the
-    C model (zero margins, the config's solver iterations, native CCD off),
-    made here rather than by the port's loader. mjDSBL_ISLAND is not set: it
-    is added later, by ``mjx.put_model``."""
+    C model (the config's solver iterations, native CCD off), made here
+    rather than by the port's loader. mjDSBL_ISLAND is not set: it is added
+    later, by ``mjx.put_model``."""
     model = copy.copy(model)
-    model.geom_margin[:] = 0.0
     model.opt.iterations = config.solver_iterations
     model.opt.ls_iterations = config.ls_iterations
     model.opt.disableflags |= NATIVECCD
     return model
+
+
+#: What the port's contact exclusions change in the model: the exclusion
+#: itself, the names (each excluded geom's unnamed body takes its name), and
+#: the geom pairs MuJoCo Warp's put_model derives from the exclusions.
+EXCLUSION_FIELDS = ("nexclude", "exclude_", "name", "nnames", "nbuffer", "signature",
+                    "nxn_", "geom_pair_type_count")  # fmt: skip
+
+
+def exclusion_note(env, model: mujoco.MjModel) -> str | None:
+    """The port's documented exclusions (EXCLUDED_PAIRS), if its model holds
+    exactly them and differs from Meta-World's in names by only the bodies
+    they name; else None, and the differences stay undocumented."""
+    pairs = env.EXCLUDED_PAIRS
+    port = env.mj_model
+    if not pairs:
+        return None
+    expected, named = [], {}
+    for body, geom in pairs:
+        b1, b2 = model.body(body).id, int(model.geom_bodyid[model.geom(geom).id])
+        expected.append((min(b1, b2) << 16) + max(b1, b2))
+        named[b2] = model.body(b2).name or geom
+    if sorted(port.exclude_signature.tolist()) != sorted(expected):
+        return None
+    for obj, count in ((mujoco.mjtObj.mjOBJ_BODY, model.nbody), (mujoco.mjtObj.mjOBJ_GEOM, model.ngeom),
+                       (mujoco.mjtObj.mjOBJ_SITE, model.nsite), (mujoco.mjtObj.mjOBJ_JOINT, model.njnt)):  # fmt: skip
+        for i in range(count):
+            want = named.get(i, mujoco.mj_id2name(model, obj, i)) if obj == mujoco.mjtObj.mjOBJ_BODY else mujoco.mj_id2name(model, obj, i)
+            if mujoco.mj_id2name(port, obj, i) != want:
+                return None
+    return "Contacts: excluded flush pairs " + ", ".join(f"{a}/{b}" for a, b in pairs)
 
 
 def ignored_sites(task: str, model: mujoco.MjModel) -> np.ndarray:
@@ -435,12 +486,15 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
             # does not change with the reset vector.
             if name == "loaded" and i > 0:
                 continue  # the loaded model does not change with the reset
+            excluded = exclusion_note(env, model)
             for d in found:
                 names = d.get("names", [])
                 if d["field"] == "site_pos" and d["class"] == "undocumented":
                     why = site_note(task, model, names)
                     if why:
                         d["class"], d["note"] = "documented", why
+                if excluded and d["class"] == "undocumented" and d["field"].startswith(EXCLUSION_FIELDS):
+                    d["class"], d["note"] = "documented", excluded
             absent = [d for d in found if d["class"] == "absent"]
             first = i == 0
             differences = [d for d in found if d["class"] != "absent"]

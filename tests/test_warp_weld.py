@@ -1,6 +1,6 @@
-"""warp_weld: a mocap weld's reference acceleration on MuJoCo Warp, against C.
+"""A mocap weld's reference acceleration on MuJoCo Warp, against C.
 
-Contract (C MuJoCo 3.10, the oracle: mj_referenceConstraint and mj_Jdotv,
+Contract (C MuJoCo 4.1, the oracle: mj_referenceConstraint and mj_Jdotv,
 engine_core_constraint.c): at every state a weld's six rows have
 efc_aref = -B vel - K I (pos - margin) - Jdot v, with Jdot v from that
 state's own body velocities. MuJoCo Warp, stepping, must give C's rows at
@@ -8,14 +8,18 @@ each substep's state, to float32: 2e-5 relative (float32's 1.2e-7 over the
 products of quaternions and Jacobians the rows sum; the model gives Warp
 float32 numbers and C float64 ones). The model is Meta-World's weld (a mocap
 body welded to a hand, torque scale 5, relpose -1 0 0 0) on a turning arm.
+
+MuJoCo Warp 3.10 departed from C twice here, put right by this package's
+warp_weld patch until Warp did it upstream: it ran com_vel after
+make_constraint (Warp 4.1 runs it first: forward.needs_eq_com_vel) and
+negated the hand quaternion's derivative where C conjugates it (fixed in
+Warp 3.12). These tests now hold Warp 4.1 itself to C 4.1.
 """
 
 import mujoco
 import numpy as np
 import pytest
 from mujoco.mjx.third_party.mujoco_warp._src import forward, io
-
-from metaworld_mjx.warp_weld import patch_warp_weld_jdotv
 
 XML = """
 <mujoco>
@@ -43,10 +47,9 @@ RTOL, ATOL = 2e-5, 1e-6
 def rows():
     """(C's aref, Warp's aref) for the weld's rows at each substep's state:
     Warp steps from C's forward, and C runs mj_forward at Warp's states."""
-    assert patch_warp_weld_jdotv()
     model = mujoco.MjModel.from_xml_string(XML)
     # Meta-World's reset_mocap_welds: no anchors, relpose -1 0 0 0, torque scale 5.
-    model.eq_data[0] = np.array([0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 5.0])
+    model.eq_data[0, :11] = np.array([0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 5.0])
     c = mujoco.MjData(model)
     c.qvel[:] = [3.0, -2.0, 4.0]  # the hand turns about all three axes
     mujoco.mj_forward(model, c)

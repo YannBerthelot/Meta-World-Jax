@@ -24,9 +24,8 @@ worlds one contact buffer: naconmax is same_policy.CONTACTS_PER_WORLD slots
 a world, at least make()'s 2000. Compilation and one warm-up run are timed
 apart and left out of the rate. --without keeps some of metaworld_mjx's
 MuJoCo Warp patches off (one set a process: Warp builds its colliders once),
-for their cost against the patched step; margins hold only with multiccd
-and gjk, so withholding either zeroes Meta-World's margins too, and each
-row records the patches that held.
+for their cost against the patched step; each row records the patches that
+held.
 
 Meta-World runs its own MT1 environment (Meta-World/MT1, which make_mt_envs
 builds) in Gymnasium's vector environments, with Meta-World's same-step
@@ -48,7 +47,6 @@ before the first row (checkout.committed): the recorded commit must be the
 code that ran.
 
     python tools/speed.py --task reach-v3 --envs 1 256 4096 --side mjx
-    python tools/speed.py --task pick-place-v3 --envs 4096 --without gjk boxbox
     JAX_PLATFORMS=cpu python tools/speed.py --task reach-v3 --envs 1 16 \
         --side sync async --out speed.jsonl
 """
@@ -72,13 +70,21 @@ LABELS = {
     "async": "metaworld (async)",
 }
 # What makes a row: a rerun with --resume skips the rows --out holds for these.
-ROW = ("commit", "side", "task", "n_envs", "steps", "repeats", "seed", "without")
+ROW = (
+    "commit",
+    "side",
+    "task",
+    "n_envs",
+    "steps",
+    "repeats",
+    "seed",
+    "without",
+    "deterministic",
+)
 # metaworld_mjx's MuJoCo Warp patches (docs/differences.md): module, entry point.
 PATCHES = {
-    "multiccd": ("warp_multiccd", "patch_warp_convex_search"),
-    "gjk": ("warp_gjk", "patch_warp_gjk_intersect"),
-    "boxbox": ("warp_boxbox", "patch_warp_box_box"),
-    "margins": ("warp_margins", "patch_warp_margin_check"),
+    "cylinder_edge": ("warp_cylinder_edge", "patch_warp_cylinder_edge"),
+    "flush": ("warp_flush", "patch_warp_flush_contacts"),
 }
 
 
@@ -171,7 +177,7 @@ def provenance() -> dict:
 def withhold(names) -> None:
     """Keeps the named patches off in this process: each entry point answers
     that it does not hold, as on an unchecked MuJoCo release, wherever
-    metaworld_mjx holds it (warp_margins holds multiccd's and gjk's). Before
+    metaworld_mjx holds it. Before
     the first environment."""
     import importlib
     import sys
@@ -199,7 +205,9 @@ def patches_held() -> list[str]:
     )
 
 
-def mjx_rate(task: str, n_envs: int, steps: int, repeats: int, seed: int) -> dict:
+def mjx_rate(
+    task: str, n_envs: int, steps: int, repeats: int, seed: int, deterministic: bool
+) -> dict:
     import jax
     import jax.numpy as jnp
     import numpy as np
@@ -211,7 +219,9 @@ def mjx_rate(task: str, n_envs: int, steps: int, repeats: int, seed: int) -> dic
 
     naconmax = max(SawyerXYZConfig.naconmax, n_envs * CONTACTS_PER_WORLD)
     goals = metaworld_goals(task, seed)  # MT1's 50; goal observed
-    env = make_env_for_task(goals[0], SawyerXYZConfig(naconmax=naconmax))
+    env = make_env_for_task(
+        goals[0], SawyerXYZConfig(naconmax=naconmax, deterministic=deterministic)
+    )
     rand_vecs = jnp.asarray(np.stack([goal.rand_vec for goal in goals]), jnp.float32)
     length = env.config.max_path_length
 
@@ -317,10 +327,13 @@ def main() -> None:
     parser.add_argument(
         "--without", nargs="+", choices=PATCHES, default=[], help="patches kept off"
     )
+    parser.add_argument(
+        "--deterministic", action="store_true", help="MuJoCo Warp's deterministic mode"
+    )
     arguments = parser.parse_args()
     whole_episodes(arguments.steps)
-    if arguments.without and arguments.side != ["mjx"]:
-        parser.error("--without is metaworld-mjx's: --side mjx alone")
+    if (arguments.without or arguments.deterministic) and arguments.side != ["mjx"]:
+        parser.error("--without and --deterministic are metaworld-mjx's: --side mjx")
     without = ",".join(sorted(arguments.without))
     if without:
         withhold(arguments.without)
@@ -336,12 +349,16 @@ def main() -> None:
                     continue
                 timing = (task, n_envs, arguments.steps, arguments.repeats)
                 fields = dict(zip(ROW, (where["commit"], LABELS[side], *timing)))
-                fields.update(seed=arguments.seed, without=without)
+                fields.update(
+                    seed=arguments.seed,
+                    without=without,
+                    deterministic=arguments.deterministic,
+                )
                 if row_key(fields) in done:
                     print(f"{task} {side} {n_envs} envs: in {arguments.out} already")
                     continue
                 if side == "mjx":
-                    row = mjx_rate(*timing, arguments.seed)
+                    row = mjx_rate(*timing, arguments.seed, arguments.deterministic)
                 else:
                     row = metaworld_rate(*timing, side, arguments.seed)
                 rate = n_envs * arguments.steps / statistics.median(row["seconds"])
@@ -352,7 +369,8 @@ def main() -> None:
                     f"{task:24} {row['side']:20} {n_envs:6} envs {rate:12,.0f} steps/s"
                     f" (compile {row['compile_seconds']} s, {row['cores_used']} cores"
                     f" busy) on {row['device_kind']}"
-                    + (f", without {without}" if without else ""),
+                    + (f", without {without}" if without else "")
+                    + (", deterministic" if arguments.deterministic else ""),
                     flush=True,
                 )
 

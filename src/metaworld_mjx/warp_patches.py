@@ -10,22 +10,13 @@ from __future__ import annotations
 
 def apply_warp_patches() -> dict[str, bool]:
     """Applies this package's patches to MuJoCo Warp, before Warp builds the
-    kernels they change (docs/differences.md): C MuJoCo's multi-point search
-    for convex pairs, its GJK on shallow contacts, its box-box contacts,
-    Meta-World's contact margins where Warp then treats them as C does, and
-    C's reference acceleration on weld rows.
-    Returns whether each holds; where "margins" does not, Meta-World's
-    margins must be zeroed (MuJoCo Warp's put_model refuses them)."""
-    from metaworld_mjx.warp_boxbox import patch_warp_box_box
-    from metaworld_mjx.warp_gjk import patch_warp_gjk_intersect
-    from metaworld_mjx.warp_margins import patch_warp_margin_check
-    from metaworld_mjx.warp_multiccd import patch_warp_convex_search
-    from metaworld_mjx.warp_weld import patch_warp_weld_jdotv
+    kernels they change (docs/differences.md): contacts between flush or
+    barely overlapping faces, which float32 GJK drops and C keeps, and
+    cylinder side edges placed as C places them. Returns
+    whether each holds."""
+    from metaworld_mjx.warp_cylinder_edge import patch_warp_cylinder_edge
+    from metaworld_mjx.warp_flush import patch_warp_flush_contacts
 
-    return {
-        "convex_search": patch_warp_convex_search(),
-        "gjk": patch_warp_gjk_intersect(),
-        "box_box": patch_warp_box_box(),
-        "margins": patch_warp_margin_check(),
-        "weld": patch_warp_weld_jdotv(),
-    }
+    # The cylinder edge first: warp_flush's kernel reads Warp's multicontact.
+    cylinder_edge = patch_warp_cylinder_edge()
+    return {"cylinder_edge": cylinder_edge, "flush": patch_warp_flush_contacts()}

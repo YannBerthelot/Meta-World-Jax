@@ -1,8 +1,10 @@
-"""MuJoCo Warp gives C MuJoCo 3.10's box-box contact points.
+"""MuJoCo Warp gives C MuJoCo's box-box contact points.
 
-C MuJoCo 3.10's box-box collider (engine_collision_box.c) and MuJoCo Warp's
-transcription of it differ in five places (warp_boxbox.py); patched, Warp
-must find C's points. A cube (half-size 2 cm, Meta-World's objA) is set in
+C MuJoCo 3.10's box-box collider (engine_collision_box.c) and MuJoCo Warp
+3.10's transcription of it differed in five places, which this package's
+warp_boxbox patch put back. C rewrote the collider (3.12; 4.1's file is 1,118
+lines against 3.10's 1,416) and Warp 4.1 follows it: these tests hold Warp
+4.1 itself to C 4.1's points. A cube (half-size 2 cm, Meta-World's objA) is set in
 random poses of five kinds, on Meta-World's bin floor (the cube first, as in
 Meta-World's models) or on a gripper pad (half-sizes 4.5 x 1.5 x 0.3 cm,
 broad face up, the pad first):
@@ -12,7 +14,7 @@ broad face up, the pad first):
   where float32 rounding must not hand the axis to a parallel edge pair;
 - band: square on a slab, its face past the slab's edge by under 1% of the
   slab, in powers of two so that C and Warp break the tie between the two
-  faces alike: C keeps the closest corner there;
+  faces alike (C 3.10 kept the closest corner there; 4.1 does not);
 - turned: on the pad at any angle about the vertical (faces, the two
   rectangles clipped);
 - tilted: 0.05 to 1.5 deg (the grasp's tilted faces, where C takes the
@@ -36,8 +38,6 @@ import mujoco
 import numpy as np
 import pytest
 from mujoco import mjx
-
-from metaworld_mjx.warp_boxbox import patch_warp_box_box
 
 PAD = (0.045, 0.015, 0.003)
 FLOOR = (0.1, 0.1, 0.005)  # Meta-World's bin floor
@@ -177,11 +177,9 @@ def on_a_face_normal(geom_xmat, normal) -> bool:
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_cube_on_a_box_gets_c_mujocos_points(kind):
-    """Catches each departure: square fails when float32 rounding picks an
-    edge axis (one point for C's four), tilted without C's incident corners
-    (points off C's), band without C's closest corner (4 points for C's 5),
-    and band and turned without mjc_BoxBox's filter (corners C drops)."""
-    assert patch_warp_box_box()
+    """Catches float32 rounding picking an edge axis on square faces (one
+    point for C's four), the incident corners placed otherwise than C's
+    (tilted), or corners kept that C drops (band, turned)."""
     scene, seed = KINDS[kind]
     model = mujoco.MjModel.from_xml_string(SCENES[scene][0])
     qposes = poses(np.random.default_rng(seed), kind)
@@ -206,14 +204,12 @@ def test_cube_on_a_box_gets_c_mujocos_points(kind):
         assert not any(edge_branch)
     if kind == "tilted":
         assert np.mean(edge_branch) > 0.3
-    if kind == "band":  # C keeps the closest corner, past the slab's edge
-        assert all(any(p[0] < -SLAB[0] for p, _, _ in c[i]) for i in touching)
 
 
 def held_cube_states(seed: int, steps: int = 160):
     """Meta-World's bin-picking expert on C MuJoCo, and the states along it
-    where both pads touch the cube, with C's pad-cube contacts (the geom
-    margins zeroed, as metaworld-mjx's are)."""
+    where both pads touch the cube, with C's pad-cube contacts (Meta-World's
+    1 mm margins kept, as metaworld-mjx keeps them)."""
     import copy
 
     from metaworld import env_dict, policies
@@ -223,9 +219,6 @@ def held_cube_states(seed: int, steps: int = 160):
     env.__dict__.pop("sawyer_observation_space", None)
     env._set_task_called = True
     env.seeded_rand_vec = True
-    # metaworld-mjx's settings (margins zeroed): its pads then press into the
-    # cube, where Meta-World's stop at their 1 mm margin.
-    env.model.geom_margin[:] = 0.0
     env.seed(seed)
     env._freeze_rand_vec = False
     env.reset()
@@ -274,7 +267,7 @@ def test_held_cube_gets_c_mujocos_pad_points():
     rand_vec, rows = held_cube_states(seed=0)
     assert len(rows) > 20
     counts = [len(points) for *_, found in rows for points in found.values()]
-    assert min(counts) < 4  # C drops a corner of the tilted pad's patch
+    assert max(counts) > 1  # pad faces on the cube's, not single corners
 
     port = make(
         "bin-picking-v3",

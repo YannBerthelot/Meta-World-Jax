@@ -3,14 +3,14 @@
 MuJoCo Warp 3.10's gjk_phase shrinks a capsule to its axis for a first GJK
 pass and, when that axis itself touches the other geom, restores both geoms'
 sizes from values set only for spheres and capsules, so a cylinder loses its
-radius and GJK finds no contact (warp_gjk.py backports MuJoCo 3.13's fix). A
+radius and GJK finds no contact (MuJoCo 3.13 fixed it, restoring each geom's
+own size, orig_size/orig_margin, as 4.1 does; warp_gjk backported it to 3.10). A
 capsule (radius 2 cm) is placed with its axis 0.05 to 5 mm inside a cylinder,
 in random orientations, and both simulators detect the pair.
 
 Tolerances: touching must agree in every pose (the overlap is at least 2 cm,
-nowhere near float32's resolution); the point count in 95% of poses (C's
-multi-point search lands a point on either side of its distinctness test now
-and then in float32); the deepest point's depth to 1e-5 m (EPA's tolerance is
+nowhere near float32's resolution); the point count in 95% of poses (an edge
+clipped against a face can fall either way of a clipping test in float32); the deepest point's depth to 1e-5 m (EPA's tolerance is
 1e-6 of a 2 cm overlap, float32 rounding 1e-9).
 """
 
@@ -19,9 +19,6 @@ import jax.numpy as jnp
 import mujoco
 import numpy as np
 from mujoco import mjx
-
-from metaworld_mjx.warp_gjk import patch_warp_gjk_intersect
-from metaworld_mjx.warp_multiccd import patch_warp_convex_search
 
 RADIUS, HALF_LENGTH = 0.02, 0.04
 CYLINDER = (0.05, 0.05)  # radius, half-height; axis z, at the origin
@@ -49,7 +46,6 @@ def deep_poses(rng: np.random.Generator) -> np.ndarray:
 def test_capsule_with_its_axis_inside_a_cylinder_touches_it():
     """Catches the cylinder's radius zeroed in gjk_phase's deep path: Warp
     then finds no contact in about half of these poses."""
-    assert patch_warp_convex_search() and patch_warp_gjk_intersect()
     model = mujoco.MjModel.from_xml_string(XML)
     poses = deep_poses(np.random.default_rng(0))
 
