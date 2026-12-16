@@ -13,7 +13,7 @@
 #
 #   UV=uv tools/curves_venv.sh COMMIT DIR [AJAX]
 set -euo pipefail
-commit=$1 dir=$2 ajax=${3:-eeb85c5057cb0a0b58b08c06beb9aed119bf550c}
+commit=$1 dir=$2 ajax=${3:-036edc46d929d777ae600b271fc1cf72c5ee3cb6}
 uv=${UV:-uv}
 [ -e "$dir" ] && { echo "$dir exists: a pinned clone is made once"; exit 1; }
 git clone -q https://github.com/YannBerthelot/Meta-World-Jax.git "$dir"
