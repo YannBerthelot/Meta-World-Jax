@@ -47,10 +47,11 @@ rate near 100%; at a rate near 0.88 it takes about 230 episodes.
 
 ## The test suite
 
-On bob's GPU: **582 passed, 25 skipped, 5 failed**, in 45 minutes, at
-`9c522e7` (no log file is kept). The previous recheck, on 3.10 at `973aff4`:
-556 passed, 23 skipped, 0 failed, in 47 minutes. The 5 failures are open and
-listed after the contracts below. By contract:
+On bob's GPU at `310505f`: **587 passed, 25 skipped, 0 failed**, in 52
+minutes (no log file is kept). At `9c522e7` it was 582 passed, 25 skipped, 5
+failed; both causes are fixed (listed after the contracts below). The 3.10
+recheck at `973aff4`: 556 passed, 23 skipped, 0 failed, in 47 minutes. By
+contract:
 
 - **Model files** (`tests/test_assets.py`): every file under `assets/` has
   the same SHA-256 as Meta-World 3.1.2's.
@@ -86,7 +87,7 @@ One test only fails on a GPU: the fixed-geometry check on 8 vmapped resets
 (`test_static_geoms.py`), which catches the TF32 rounding fixed in c5fc753. A
 CPU run passes it either way, so CPU CI cannot see that bug.
 
-**Open: the 5 failures at `9c522e7`.**
+**The 5 failures at `9c522e7`, fixed by `310505f`.**
 
 - `test_goal_sites.py`, push-v3 and push-wall-v3: the goal site's height is
   5.7e-6 m off, against a bound of 1e-6 m. Push's goal z is the puck's resting
@@ -704,7 +705,7 @@ undocumented difference, on two tasks** (push-v3, push-wall-v3, in all 6 of
 their comparisons after a reset): the goal site's `site_pos` is 5.7e-6 m off
 (0.019968 m against 0.019973 m in height), over the 1e-6 bound (on 3.10 it was
 within it). The port's C calibration of the puck's resting height ran with
-native CCD off; fixed in 93593db (see "Open: the 5 failures" above).
+native CCD off; fixed in 93593db (see "The 5 failures" above).
 Every other differing field is documented:
 
 - `opt.iterations`, `opt.ls_iterations`: 6 and 6 against 50 and 50 on the
@@ -750,7 +751,7 @@ At `9c522e7` the test that holds the port's reset draws to Meta-World's
 (`tests/test_task_trace.py`) fails on one value: peg-insert-side-v3's
 `peg_head_pos_init` is 1.01e-5 off, against a bound of 1e-5: C 4.1 slides the
 peg 1.01e-5 m in x as it lands during the hand settle, where C 3.10 and the port
-slide it 8e-9 m (see "Open: the 5 failures" above). Fixed by calibrating the
+slide it 8e-9 m (see "The 5 failures" above). Fixed by calibrating the
 head with C at construction.
 
 What this does not cover: a comparison that occurs on one side only. On 15
