@@ -101,8 +101,8 @@ CPU run passes it either way, so CPU CI cannot see that bug.
   hand settle, in which the peg drops onto the table. In C 4.1 the friction
   along x then grows about 20-fold a substep from rounding level and slides
   the peg 1.01e-5 m; C 3.10, with the same model and options, slides it 8e-9 m,
-  as the port does. Open: a C 4.1 solver change, not reproduced yet in a
-  minimal scene.
+  as Warp does. Fixed on branch fix/peg-head-c-calibration: the head is
+  calibrated with C at construction, as push's puck is.
 
 ## One step from Meta-World's states
 
@@ -750,7 +750,8 @@ At `9c522e7` the test that holds the port's reset draws to Meta-World's
 (`tests/test_task_trace.py`) fails on one value: peg-insert-side-v3's
 `peg_head_pos_init` is 1.01e-5 off, against a bound of 1e-5: C 4.1 slides the
 peg 1.01e-5 m in x as it lands during the hand settle, where C 3.10 and the port
-slide it 8e-9 m (see "Open: the 5 failures" above). **Open.**
+slide it 8e-9 m (see "Open: the 5 failures" above). Fixed by calibrating the
+head with C at construction.
 
 What this does not cover: a comparison that occurs on one side only. On 15
 tasks one side has a comparison, with a line the other never reaches in the
