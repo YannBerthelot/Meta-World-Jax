@@ -88,6 +88,7 @@ class SawyerPushEnvV3(_PushXYResetMixin, SawyerXYZEnv):
             hand_reset_steps=self.config.hand_reset_steps,
             frame_skip=self.config.frame_skip,
             settle_hand=self._settle_hand,
+            xml_path=self.xml_path,
         )
 
     @property
