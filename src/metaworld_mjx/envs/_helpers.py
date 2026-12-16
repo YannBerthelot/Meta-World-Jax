@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 import jax
 import jax.numpy as jnp
@@ -255,14 +256,22 @@ def calibrate_hand_settle_geom_z_offset(
     hand_reset_steps: int,
     frame_skip: int,
     settle_hand,
+    xml_path: str | os.PathLike,
 ) -> jnp.ndarray:
-    """CPU-vs-warp geom-z offset after hand settle (init-time calibration)."""
+    """CPU-vs-warp geom-z offset after hand settle (init-time calibration).
+
+    The C side settles Meta-World's own model, loaded from ``xml_path``, from
+    mj_resetData's state, as Meta-World's reset does. Not ``mj_model``: the
+    package's settings for Warp (native CCD off, fewer solver iterations)
+    change C's result; native CCD off moved push-v3's settled puck 5.7e-6 m
+    on C MuJoCo 4.1 (none on 3.10)."""
     from metaworld_mjx import mjx_env
 
+    c_model = mujoco.MjModel.from_xml_path(os.fspath(xml_path))
     mj_data = run_cpu_hand_settle(
-        mj_model,
-        np.asarray(init_qpos),
-        np.asarray(init_qvel),
+        c_model,
+        c_model.qpos0.copy(),
+        np.zeros(c_model.nv),
         np.asarray(hand_init_pos),
         steps=hand_reset_steps,
         frame_skip=frame_skip,
