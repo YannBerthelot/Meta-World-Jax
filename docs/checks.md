@@ -1,15 +1,24 @@
 # How it is checked
 
-Meta-World 3.1.2, on MuJoCo's C library (MuJoCo 3.10, float64, CPU), is the
-reference. metaworld-mjx runs on MuJoCo Warp, float32, on an NVIDIA GPU. Every
+Meta-World 3.1.2, on MuJoCo's C library (MuJoCo 4.1, float64, CPU), is the
+reference. metaworld-mjx runs on MuJoCo Warp 4.1, float32, on an NVIDIA GPU.
+The reference moved with this recheck: the previous one ran Meta-World on C
+MuJoCo 3.10, and Meta-World's own results change with the C release (the
+MuJoCo-version section below). A table that sets a 3.10 number beside a 4.1
+number therefore moves for two reasons, the port's and the oracle's. Every
 number below comes from a tool in `tools/` (raw rows in `docs/data/`, tables
 from `tools/report.py` where it applies) or from a test in `tests/`.
 
-**Where this ran.** The full recheck is at commit `973aff4`, on bob: one
+**Where this ran.** The full recheck is at commit `9c522e7`, on bob: one
 NVIDIA L40S for MuJoCo Warp, C MuJoCo on the CPU, JAX 0.12.1, warp-lang
-1.13.0, MuJoCo 3.10.0, Meta-World 3.1.2. A few checks (the stage-by-stage diff
-on 50 tasks, the reset survey) ran on the CPU at earlier commits; each section
-says which. The raw rows record their commit, device and versions.
+1.19.0, MuJoCo 4.1.0, Meta-World 3.1.2 (which pins MuJoCo 3.3.0; the checks
+run it on 4.1 with the repository's dependency override). The "3.10"
+columns are the previous recheck at `973aff4` (JAX 0.12.1, warp-lang 1.13.0,
+MuJoCo 3.10.0); its paired expert and float32 floor are at `5fc93d8`. Some
+checks were not rerun at `9c522e7` and say so: the speed section (3.10), the
+task trace, the reset surveys, the islands check, the run-to-run check and
+Meta-World's 3.3.0 against 3.10 comparison. The raw rows record their commit,
+device and versions.
 
 ## How to read the verdicts
 
@@ -38,9 +47,10 @@ rate near 100%; at a rate near 0.88 it takes about 230 episodes.
 
 ## The test suite
 
-On bob's GPU, the whole suite with the slow tier: **556 passed, 23 skipped,
-0 failed**, in 47 minutes, at `973aff4` (recorded in the message of commit
-`617465f`; no log file is kept). By contract:
+On bob's GPU: **582 passed, 25 skipped, 5 failed**, in 45 minutes, at
+`9c522e7` (no log file is kept). The previous recheck, on 3.10 at `973aff4`:
+556 passed, 23 skipped, 0 failed, in 47 minutes. The 5 failures are open and
+listed after the contracts below. By contract:
 
 - **Model files** (`tests/test_assets.py`): every file under `assets/` has
   the same SHA-256 as Meta-World 3.1.2's.
@@ -60,10 +70,14 @@ On bob's GPU, the whole suite with the slow tier: **556 passed, 23 skipped,
   `test_door_lock_reset.py`, `test_handle_reset.py`, `test_static_geoms.py`,
   `test_goal_sites.py`): the port's reset against Meta-World's second reset,
   fixed geometry after reset, goal sites.
-- **The Warp patches** (`test_warp_multiccd.py`, `test_warp_gjk_phase.py`,
-  `test_warp_boxbox.py`, `test_warp_margins.py`, `test_warp_weld.py`):
-  contacts and weld rows against C MuJoCo's, pose by pose. Each patch's
-  commit says its test fails with the patch off.
+- **The Warp patches and colliders** (`test_warp_flush.py`,
+  `test_warp_cylinder_edge.py`, `test_flush_table_contacts.py`,
+  `test_warp_multiccd.py`, `test_warp_gjk_phase.py`, `test_warp_boxbox.py`,
+  `test_warp_margins.py`, `test_warp_weld.py`): contacts and weld rows against
+  C MuJoCo 4.1's, pose by pose. On 4.1 two patches remain (`warp_flush`,
+  `warp_cylinder_edge`); for the five deleted ones the tests now hold Warp 4.1
+  itself to C 4.1. Each remaining patch's commit says its test fails with the
+  patch off.
 - **MT and ML benchmarks** (`tests/test_mt_benchmarks.py`): task lists and
   order, goal draws, the task drawn at autoreset, `final_obs`, against
   Meta-World's.
@@ -72,9 +86,27 @@ One test only fails on a GPU: the fixed-geometry check on 8 vmapped resets
 (`test_static_geoms.py`), which catches the TF32 rounding fixed in c5fc753. A
 CPU run passes it either way, so CPU CI cannot see that bug.
 
+**Open: the 5 failures at `9c522e7`.**
+
+- `test_goal_sites.py`, push-v3 and push-wall-v3: the goal site's height is
+  5.7e-6 m off, against a bound of 1e-6 m. Push's goal z is the puck's resting
+  height, which the port calibrates with a C MuJoCo settle. That settle ran on
+  the package's model, native CCD off for Warp; on C 4.1 the flag moves the
+  puck. Fixed in 93593db (branch fix/push-calibration-c-model), which settles
+  Meta-World's own model: these tests pass there on the CPU.
+- `test_model_diff.py`, push-v3 and push-wall-v3: the same goal site; the
+  model diff below shows it.
+- `test_task_trace.py`, peg-insert-side-v3: `peg_head_pos_init` is 1.01e-5 off
+  Meta-World's, against a bound of 1e-5. Meta-World reads it after the reset's
+  hand settle, in which the peg drops onto the table. In C 4.1 the friction
+  along x then grows about 20-fold a substep from rounding level and slides
+  the peg 1.01e-5 m; C 3.10, with the same model and options, slides it 8e-9 m,
+  as the port does. Open: a C 4.1 solver change, not reproduced yet in a
+  minimal scene.
+
 ## One step from Meta-World's states
 
-`tools/one_step.py`, `docs/data/one-step-gpu-973aff4.jsonl`. Meta-World's
+`tools/one_step.py`, `docs/data/one-step-gpu-9c522e7.jsonl`. Meta-World's
 scripted expert runs fully observable from a frozen reset vector. Every 10th
 step of 500, in 10 episodes a task, its state (joint positions and velocities,
 the mocap target, the solver's warm start, the previous observation) is
@@ -82,29 +114,32 @@ copied into metaworld-mjx, after metaworld-mjx's reset from the same vector,
 and both take the expert's action once. That is 500 states a task and 25,000
 a solver setting; many have contacts (grasps, pushes, insertions). Both
 solver settings were run; the numbers below are `default` (`make()`'s 6
-Newton and 6 line-search iterations), and `metaworld` (50 and 50) differs in
-no figure quoted here beyond the last digit.
+Newton and 6 line-search iterations), and `metaworld` (50 and 50) gives the
+same figures to the digits shown, bar the median reward gap
+(8.7e-8 against 8.5e-8).
 
-Over the 25,000 states, against the earlier GPU recheck at `9b22bb9` (same
-tool, same seeds):
+Over the 25,000 states, against the previous recheck on 3.10 at `973aff4`
+(same tool, same seeds; Meta-World's side moved from C 3.10 to C 4.1):
 
-| | `9b22bb9` | `973aff4` |
+| | `973aff4` (3.10) | `9c522e7` (4.1) |
 |---|---:|---:|
-| Success flag disagrees, states of 25,000 | 263 | 1 (pick-out-of-hole-v3) |
-| Largest hand gap, m | 1.6e-2 | 1.7e-3 (door-unlock-v3) |
-| Largest objects gap, observation units | 3.9e-2 | 3.0e-3 (coffee-pull-v3) |
-| Reward gap, median over tasks of the task's median | 2.9e-5 | 7.6e-8 |
-| Largest single reward gap | 9.9 | 2.9 (bin-picking-v3) |
-| Reset, first observation, median over tasks of the task's largest gap | 1.8e-4 | 2.0e-7 |
+| Success flag disagrees, states of 25,000 | 1 (pick-out-of-hole-v3) | 0 |
+| Largest hand gap, m | 1.7e-3 (door-unlock-v3) | 1.8e-3 (button-press-wall-v3) |
+| Largest objects gap, observation units | 3.0e-3 (coffee-pull-v3) | 2.0e-3 (coffee-push-v3) |
+| Reward gap, median over tasks of the task's median | 7.6e-8 | 8.5e-8 |
+| Largest single reward gap | 2.9 (bin-picking-v3) | 2.9 (bin-picking-v3) |
+| Reset, first observation, median over tasks of the task's largest gap | 2.0e-7 | 1.9e-7 |
 
-The reset's largest gap is on disassemble-v3 (0.56): Meta-World's second
-reset leaves the peg knocking the nut, and float32 Warp knocks it a little
-differently (reset section below). The next largest is 8.3e-5 (dial-turn-v3,
-drawer-open-v3). Seven tasks have a single-state reward gap above 0.01:
-button-press-wall-v3, button-press-topdown-v3, disassemble-v3,
-door-unlock-v3, bin-picking-v3, button-press-topdown-wall-v3 and
-shelf-place-v3; each is one state where a small physical difference crosses
-one of the reward's thresholds, and the medians are below 1e-3.
+The reset's largest gap is on disassemble-v3 (6.7e-3; 0.56 on 3.10):
+Meta-World's second reset leaves the peg knocking the nut, and float32 Warp
+knocks it a little differently (reset section below). The next largest are
+1.2e-4 (coffee-push-v3, coffee-pull-v3) and 8.3e-5 (drawer-open-v3,
+dial-turn-v3). Three tasks have a single-state reward gap above 0.01:
+bin-picking-v3 (2.9), button-press-topdown-v3 (0.047), button-press-wall-v3
+(0.072); the median of each task's gaps is below 1e-5 (bin-picking-v3 0,
+button-press-topdown-v3 1.6e-6, button-press-wall-v3 2.3e-6). On 3.10 seven
+tasks had one, each a state where a small physical difference crossed one of the
+reward's thresholds; that reading was not repeated on 4.1.
 
 <details>
 <summary>Per task, default solver</summary>
@@ -115,175 +150,190 @@ reward units); the last column counts success-flag disagreements.
 
 | Task | States | Reset gap | Hand | Gripper | Objects | Reward gap max | median | Success disagrees |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| assembly-v3 | 500 | 7e-08 | 3e-07 | 1e-06 | 3e-07 | 9.1e-06 | 0 | 0/500 |
-| basketball-v3 | 500 | 2e-07 | 4e-05 | 1e-05 | 2e-04 | 2.4e-05 | 0 | 0/500 |
-| bin-picking-v3 | 500 | 1e-07 | 2e-05 | 5e-04 | 3e-03 | 2.9 | 0 | 0/500 |
-| box-close-v3 | 500 | 1e-06 | 7e-05 | 6e-06 | 1e-04 | 0.0028 | 4e-06 | 0/500 |
-| button-press-topdown-v3 | 500 | 2e-07 | 9e-04 | 3e-04 | 1e-03 | 0.089 | 0.0007 | 0/500 |
-| button-press-topdown-wall-v3 | 500 | 2e-07 | 1e-03 | 0e+00 | 9e-04 | 0.011 | 0.0001 | 0/500 |
-| button-press-v3 | 500 | 4e-08 | 6e-04 | 1e-03 | 4e-04 | 0.0033 | 3e-05 | 0/500 |
-| button-press-wall-v3 | 500 | 4e-08 | 1e-04 | 2e-05 | 3e-04 | 0.038 | 1e-05 | 0/500 |
-| coffee-button-v3 | 500 | 1e-07 | 2e-04 | 5e-05 | 2e-04 | 0.00075 | 8e-07 | 0/500 |
-| coffee-pull-v3 | 500 | 1e-05 | 2e-04 | 1e-03 | 3e-03 | 0.0061 | 0 | 0/500 |
-| coffee-push-v3 | 500 | 1e-05 | 6e-06 | 5e-04 | 9e-04 | 0.002 | 0 | 0/500 |
-| dial-turn-v3 | 500 | 8e-05 | 1e-05 | 1e-06 | 2e-06 | 0.00019 | 2e-06 | 0/500 |
-| disassemble-v3 | 500 | 6e-01 | 5e-05 | 3e-04 | 5e-04 | 0.015 | 0 | 0/500 |
-| door-close-v3 | 500 | 1e-07 | 3e-04 | 1e-06 | 5e-05 | 0.00023 | 0 | 0/500 |
-| door-lock-v3 | 500 | 7e-05 | 6e-05 | 0e+00 | 1e-04 | 0.00097 | 6e-07 | 0/500 |
-| door-open-v3 | 500 | 1e-07 | 4e-04 | 6e-05 | 3e-04 | 0.0049 | 0 | 0/500 |
-| door-unlock-v3 | 500 | 1e-07 | 2e-03 | 3e-05 | 1e-04 | 0.051 | 2e-06 | 0/500 |
-| drawer-close-v3 | 500 | 1e-07 | 3e-07 | 1e-06 | 7e-08 | 1.2e-05 | 0 | 0/500 |
-| drawer-open-v3 | 500 | 8e-05 | 5e-07 | 0e+00 | 7e-07 | 2.9e-05 | 3e-06 | 0/500 |
-| faucet-close-v3 | 500 | 2e-07 | 4e-07 | 2e-06 | 5e-07 | 8.6e-06 | 0 | 0/500 |
-| faucet-open-v3 | 500 | 6e-05 | 3e-07 | 1e-06 | 1e-06 | 9.2e-06 | 0 | 0/500 |
-| hammer-v3 | 500 | 4e-07 | 3e-05 | 1e-05 | 1e-04 | 0.0018 | 0 | 0/500 |
-| hand-insert-v3 | 500 | 1e-07 | 4e-06 | 2e-04 | 3e-04 | 0.00018 | 0 | 0/500 |
-| handle-press-side-v3 | 500 | 7e-05 | 2e-04 | 1e-06 | 4e-05 | 0.0028 | 3e-05 | 0/500 |
-| handle-press-v3 | 500 | 2e-05 | 1e-04 | 4e-05 | 2e-05 | 0.0023 | 1e-06 | 0/500 |
-| handle-pull-side-v3 | 500 | 1e-06 | 1e-04 | 2e-04 | 1e-06 | 0.0012 | 5e-07 | 0/500 |
-| handle-pull-v3 | 500 | 7e-05 | 2e-04 | 9e-06 | 9e-06 | 7.2e-05 | 0 | 0/500 |
-| lever-pull-v3 | 500 | 6e-05 | 7e-04 | 2e-04 | 1e-03 | 0.0062 | 8e-07 | 0/500 |
-| peg-insert-side-v3 | 500 | 8e-08 | 8e-05 | 3e-04 | 3e-04 | 7.7e-06 | 0 | 0/500 |
-| peg-unplug-side-v3 | 500 | 2e-07 | 1e-04 | 8e-05 | 5e-04 | 0.0042 | 9e-07 | 0/500 |
-| pick-out-of-hole-v3 | 500 | 2e-07 | 1e-06 | 1e-04 | 3e-04 | 0.0037 | 0 | 1/500 |
-| pick-place-v3 | 500 | 8e-06 | 1e-05 | 1e-03 | 2e-03 | 0.001 | 0 | 0/500 |
-| pick-place-wall-v3 | 500 | 8e-06 | 5e-05 | 6e-04 | 9e-04 | 0.00047 | 0 | 0/500 |
-| plate-slide-back-side-v3 | 500 | 1e-07 | 4e-07 | 8e-07 | 2e-07 | 1.8e-06 | 1e-07 | 0/500 |
-| plate-slide-back-v3 | 500 | 1e-07 | 4e-07 | 0e+00 | 7e-08 | 2e-06 | 4e-07 | 0/500 |
-| plate-slide-side-v3 | 500 | 1e-07 | 2e-05 | 1e-06 | 5e-06 | 0.00032 | 4e-07 | 0/500 |
-| plate-slide-v3 | 500 | 1e-07 | 5e-04 | 0e+00 | 1e-07 | 2.1e-06 | 0 | 0/500 |
-| push-back-v3 | 500 | 2e-07 | 8e-06 | 2e-04 | 7e-05 | 1.5e-05 | 1e-08 | 0/500 |
-| push-v3 | 500 | 8e-06 | 2e-05 | 4e-04 | 4e-04 | 0.001 | 0 | 0/500 |
-| push-wall-v3 | 500 | 8e-06 | 2e-05 | 6e-04 | 8e-04 | 0.00064 | 0 | 0/500 |
-| reach-v3 | 500 | 8e-06 | 3e-07 | 1e-06 | 5e-06 | 1e-05 | 0 | 0/500 |
-| reach-wall-v3 | 500 | 5e-06 | 3e-07 | 1e-06 | 1e-04 | 9.1e-06 | 0 | 0/500 |
-| shelf-place-v3 | 500 | 1e-07 | 7e-04 | 3e-04 | 1e-03 | 0.012 | 5e-07 | 0/500 |
-| soccer-v3 | 500 | 1e-07 | 2e-04 | 6e-06 | 5e-04 | 0.0015 | 2e-07 | 0/500 |
-| stick-pull-v3 | 500 | 2e-05 | 3e-04 | 3e-04 | 1e-03 | 0.00058 | 2e-07 | 0/500 |
-| stick-push-v3 | 500 | 1e-05 | 9e-07 | 1e-04 | 1e-03 | 4.5e-05 | 1e-07 | 0/500 |
-| sweep-into-v3 | 500 | 1e-07 | 4e-04 | 4e-04 | 8e-04 | 0.0033 | 1e-06 | 0/500 |
-| sweep-v3 | 500 | 2e-07 | 3e-07 | 1e-06 | 8e-07 | 0.00012 | 0 | 0/500 |
-| window-close-v3 | 500 | 6e-05 | 8e-04 | 1e-06 | 4e-06 | 0.0051 | 1e-06 | 0/500 |
-| window-open-v3 | 500 | 6e-05 | 2e-04 | 2e-06 | 1e-06 | 0.0032 | 2e-06 | 0/500 |
+| assembly-v3 | 500 | 9e-08 | 3e-07 | 1e-06 | 7e-07 | 4.1e-06 | 0 | 0/500 |
+| basketball-v3 | 500 | 8e-08 | 6e-07 | 1e-06 | 1e-04 | 2.4e-05 | 0 | 0/500 |
+| bin-picking-v3 | 500 | 6e-08 | 6e-07 | 1e-06 | 2e-05 | 2.9 | 0 | 0/500 |
+| box-close-v3 | 500 | 1e-06 | 7e-05 | 4e-05 | 1e-04 | 0.0024 | 1e-06 | 0/500 |
+| button-press-topdown-v3 | 500 | 1e-07 | 4e-04 | 4e-06 | 6e-04 | 0.047 | 2e-06 | 0/500 |
+| button-press-topdown-wall-v3 | 500 | 1e-07 | 4e-04 | 0e+00 | 5e-04 | 0.0013 | 2e-06 | 0/500 |
+| button-press-v3 | 500 | 2e-07 | 3e-04 | 2e-04 | 5e-04 | 0.0011 | 8e-07 | 0/500 |
+| button-press-wall-v3 | 500 | 2e-07 | 2e-03 | 4e-03 | 6e-04 | 0.072 | 2e-06 | 0/500 |
+| coffee-button-v3 | 500 | 2e-07 | 2e-05 | 1e-05 | 6e-05 | 0.00012 | 6e-07 | 0/500 |
+| coffee-pull-v3 | 500 | 1e-04 | 9e-05 | 2e-05 | 7e-04 | 0.0041 | 0 | 0/500 |
+| coffee-push-v3 | 500 | 1e-04 | 5e-05 | 7e-06 | 2e-03 | 0.00036 | 0 | 0/500 |
+| dial-turn-v3 | 500 | 8e-05 | 5e-06 | 1e-06 | 7e-06 | 7.2e-05 | 2e-06 | 0/500 |
+| disassemble-v3 | 500 | 7e-03 | 2e-07 | 1e-06 | 1e-06 | 6.2e-05 | 0 | 0/500 |
+| door-close-v3 | 500 | 1e-07 | 4e-04 | 1e-06 | 9e-05 | 1.9e-06 | 0 | 0/500 |
+| door-lock-v3 | 500 | 7e-05 | 4e-07 | 0e+00 | 4e-07 | 1.4e-05 | 6e-07 | 0/500 |
+| door-open-v3 | 500 | 1e-07 | 7e-07 | 1e-06 | 2e-06 | 1.2e-05 | 0 | 0/500 |
+| door-unlock-v3 | 500 | 1e-07 | 5e-04 | 1e-06 | 7e-05 | 0.00061 | 6e-07 | 0/500 |
+| drawer-close-v3 | 500 | 1e-07 | 3e-07 | 1e-06 | 7e-08 | 1.1e-05 | 0 | 0/500 |
+| drawer-open-v3 | 500 | 8e-05 | 3e-07 | 0e+00 | 1e-07 | 2e-05 | 3e-06 | 0/500 |
+| faucet-close-v3 | 500 | 3e-07 | 4e-04 | 3e-04 | 5e-05 | 5.3e-06 | 0 | 0/500 |
+| faucet-open-v3 | 500 | 6e-05 | 3e-07 | 1e-06 | 1e-07 | 5e-06 | 0 | 0/500 |
+| hammer-v3 | 500 | 2e-07 | 1e-06 | 1e-06 | 4e-05 | 0.00019 | 5e-07 | 0/500 |
+| hand-insert-v3 | 500 | 2e-07 | 3e-05 | 1e-06 | 5e-05 | 0.0012 | 0 | 0/500 |
+| handle-press-side-v3 | 500 | 3e-07 | 2e-06 | 1e-06 | 4e-07 | 5e-06 | 6e-07 | 0/500 |
+| handle-press-v3 | 500 | 8e-05 | 4e-06 | 0e+00 | 1e-06 | 0.0013 | 1e-06 | 0/500 |
+| handle-pull-side-v3 | 500 | 4e-05 | 3e-07 | 1e-06 | 1e-07 | 2.3e-05 | 4e-07 | 0/500 |
+| handle-pull-v3 | 500 | 8e-05 | 3e-06 | 1e-06 | 3e-06 | 2.2e-05 | 0 | 0/500 |
+| lever-pull-v3 | 500 | 6e-05 | 4e-04 | 2e-04 | 3e-04 | 0.00017 | 9e-07 | 0/500 |
+| peg-insert-side-v3 | 500 | 2e-07 | 4e-05 | 4e-06 | 3e-05 | 6.1e-05 | 0 | 0/500 |
+| peg-unplug-side-v3 | 500 | 1e-07 | 1e-05 | 1e-06 | 3e-04 | 0.00052 | 9e-07 | 0/500 |
+| pick-out-of-hole-v3 | 500 | 2e-07 | 7e-07 | 1e-06 | 1e-04 | 0.00013 | 0 | 0/500 |
+| pick-place-v3 | 500 | 4e-05 | 8e-06 | 4e-06 | 5e-04 | 6.6e-06 | 0 | 0/500 |
+| pick-place-wall-v3 | 500 | 4e-05 | 5e-05 | 1e-06 | 2e-04 | 4.2e-05 | 0 | 0/500 |
+| plate-slide-back-side-v3 | 500 | 1e-07 | 4e-07 | 8e-07 | 1e-07 | 2.3e-06 | 9e-08 | 0/500 |
+| plate-slide-back-v3 | 500 | 1e-07 | 3e-07 | 0e+00 | 6e-08 | 3.2e-06 | 5e-07 | 0/500 |
+| plate-slide-side-v3 | 500 | 1e-07 | 3e-07 | 9e-07 | 6e-08 | 4.7e-06 | 4e-07 | 0/500 |
+| plate-slide-v3 | 500 | 1e-07 | 3e-06 | 0e+00 | 9e-08 | 2.1e-06 | 0 | 0/500 |
+| push-back-v3 | 500 | 2e-07 | 2e-05 | 1e-03 | 5e-05 | 0.00029 | 1e-08 | 0/500 |
+| push-v3 | 500 | 4e-05 | 2e-04 | 3e-05 | 1e-03 | 0.0015 | 0 | 0/500 |
+| push-wall-v3 | 500 | 4e-05 | 4e-07 | 1e-06 | 4e-05 | 4.7e-05 | 0 | 0/500 |
+| reach-v3 | 500 | 4e-05 | 3e-07 | 1e-06 | 5e-04 | 1.1e-05 | 0 | 0/500 |
+| reach-wall-v3 | 500 | 5e-06 | 3e-07 | 1e-06 | 6e-04 | 9.1e-06 | 0 | 0/500 |
+| shelf-place-v3 | 500 | 1e-07 | 8e-05 | 2e-06 | 3e-05 | 0.00032 | 5e-07 | 0/500 |
+| soccer-v3 | 500 | 1e-07 | 6e-04 | 2e-05 | 6e-04 | 0.0018 | 2e-07 | 0/500 |
+| stick-pull-v3 | 500 | 1e-07 | 4e-06 | 1e-06 | 1e-03 | 2.1e-05 | 8e-08 | 0/500 |
+| stick-push-v3 | 500 | 1e-07 | 3e-07 | 6e-06 | 1e-03 | 8.1e-05 | 1e-07 | 0/500 |
+| sweep-into-v3 | 500 | 2e-07 | 1e-05 | 1e-05 | 2e-05 | 0.00062 | 1e-06 | 0/500 |
+| sweep-v3 | 500 | 1e-07 | 2e-07 | 9e-07 | 1e-06 | 2.8e-05 | 0 | 0/500 |
+| window-close-v3 | 500 | 6e-05 | 2e-05 | 1e-06 | 7e-08 | 0.00073 | 1e-06 | 0/500 |
+| window-open-v3 | 500 | 6e-05 | 3e-07 | 1e-06 | 5e-08 | 1.3e-05 | 2e-06 | 0/500 |
 
 </details>
 
 ## Meta-World's scripted expert, 256 episodes a side
 
-`tools/same_policy.py`, `docs/data/same-policy-gpu-973aff4.jsonl`. The same
+`tools/same_policy.py`, `docs/data/same-policy-gpu-9c522e7.jsonl`. The same
 deterministic expert (`metaworld.policies`) runs 256 episodes of 500 steps on
 each side, fully observable, from each side's own reset draws (Meta-World's
 drawn and frozen, as its benchmarks do), on all 50 tasks and both solver
-settings. A success is success at any step, as Meta-World counts it.
+settings. A success is success at any step, as Meta-World counts it. Each
+side draws its own resets here, so these intervals carry the spread between
+two sets of 256 resets; the paired comparison below removes it.
 
 **Headline (default solver; 90% intervals, 50 tasks).**
 
-| | `9b22bb9` | `973aff4` |
+| | `973aff4` (3.10) | `9c522e7` (4.1) |
 |---|---:|---:|
-| Success equivalent within ±5 points | 41 | **45** |
-| Success, no difference found | 3 | 5 |
-| Success, different | 6 | **0** |
-| Return equivalent within ±5% | 25 | **40** |
-| Return, no difference found | 5 | 7 |
-| Return, different | 20 | **3** |
+| Success equivalent within ±5 points | 45 | **44** |
+| Success, no difference found | 5 | 4 |
+| Success, different | 0 | **2** |
+| Return equivalent within ±5% | 40 | **40** |
+| Return, no difference found | 7 | 9 |
+| Return, different | 3 | **1** |
 
-The `metaworld` solver (50 and 50) gives the same success counts (45, 5, 0)
-and 39 equivalent, 8 no difference found and 3 different on returns: the
-extra one is disassemble-v3, whose lower bound is -5.006%. The two settings
-differ in which task is "no difference found" on success (box-close-v3 on
-`default`, disassemble-v3 on `metaworld`) and otherwise give the same
-verdicts.
+The `metaworld` solver (50 and 50) gives 43, 6 and 1 on success (3.10: 45, 5, 0)
+and 39 equivalent, 10 no difference found and 1 different on returns (3.10: 39,
+8, 3). The two settings differ in three tasks: box-close-v3 is "different" on
+success on `default` (248 against 240, -0.064 to -0.0001) and "no difference
+found" on `metaworld` (-0.059 to +0.003), shelf-place-v3 is "no difference
+found" on success on `metaworld` only (-0.050 to +0.042), and peg-unplug-side-v3
+is "no difference found" on returns on `metaworld` only. Otherwise they give the
+same verdicts.
 
-Five of the 50 tasks being "different" on returns would be about what chance
-alone gives at 90%; we see 3. The three:
+Chance alone gives about 5 "different" intervals in 50 tasks at 90%; unpaired
+we see 2 on success and 1 on returns (3.10: 0 and 3). The three:
 
-| Task | Return difference, 90% CI | One step from Meta-World's states | Meta-World's own spread, MuJoCo 3.3.0 to 3.10 |
-|---|---|---|---|
-| push-back-v3 | -10.4% (-19.7% to -1.1%) | reward gap max 1.5e-5, median 1e-8 | +1.9% |
-| stick-pull-v3 | -15.1% (-25.4% to -4.8%) | reward gap max 5.8e-4, median 2e-7 | -32.9% |
-| window-open-v3 | -2.7% (-5.3% to -0.1%) | reward gap max 3.2e-3, median 2e-6 | +0.9% |
+| Task | Measure | Unpaired difference, 90% CI | Paired, same reset vectors | One step from Meta-World's states | Meta-World's own change, C 3.10 to 4.1 |
+|---|---|---|---|---|---|
+| hand-insert-v3 | success | +0.001 to +0.056 (244 against 251 of 256) | -0.003 to +0.010 (1 gained, 0 lost) | reward gap max 1.2e-3, median 0 | 256 to 244 of 256 |
+| box-close-v3 | success | -0.064 to -0.0001 (248 against 240 of 256) | -0.024 to +0.008 (2 gained, 4 lost) | reward gap max 2.4e-3, median 1.3e-6 | 225 to 248 of 256 |
+| window-open-v3 | return | -2.9% (-5.6% to -0.3%) | -0.01% to +0.00% | reward gap max 1.3e-5, median 1.9e-6 | -0.7% |
 
-stick-pull-v3's gap is inside Meta-World's own spread across MuJoCo releases.
-window-open-v3's interval excludes 0 by 0.1% and lies inside the ±5% margin
-except for its lower end (-5.3%). push-back-v3 has no such context: one step
-agrees to 1.5e-5, success is 253 of 256 on both sides, and median steps to
-success are 89 against 84. **Open**, cause not found.
+In all three the paired interval is small or inside the margin: from
+Meta-World's own resets, the port's expert does what Meta-World's does, and the
+unpaired difference is the spread between the two sets of resets. Meta-World's
+own result on hand-insert-v3 and box-close-v3 moved by 12 and 23 episodes of 256
+between C 3.10 and C 4.1, on the same resets. The two tasks that were
+"different" on returns on 3.10 are not now: push-back-v3 is -4.9% (-15.6% to
++5.8%) (3.10: -10.4%) and stick-pull-v3 is -10.2% (-20.7% to +0.3%) (3.10:
+-15.1%), both "no difference found". push-back-v3 is still the one task whose
+median steps to success differ by more than 4 (90 against 85, both solvers;
+3.10: 89 against 84): one step agrees to 2.9e-4 (median 1.3e-8), and success is
+255 of 256 on Meta-World's side and 256 on the port's. Paired, its return
+interval is -6.93% to +1.35%: not inside ±5%, not different from 0. **Open**,
+cause not found.
 
-Where success is "no difference found" (box-close-v3, door-open-v3, soccer-v3,
-stick-pull-v3, sweep-into-v3 on `default`), the experts succeed 85-95% of the
-time and 256 episodes do not show ±5 points: the intervals contain 0 and run
-to +0.05 to +0.10. None is "different". Where returns are "no difference
-found" (box-close-v3, coffee-push-v3, lever-pull-v3, plate-slide-back-side-v3,
-shelf-place-v3, soccer-v3, sweep-into-v3), the episodes a side that ±5% would
-take are 534, 1,612, 407, 443, 116, 380 and 1,646 (the last column of the
-per-task table). That is a floor (an interval as wide as the margin); 80%
-power at a true difference of 0 needs about 3.2 times as many.
+Where success is "no difference found" (door-open-v3, soccer-v3, stick-pull-v3,
+sweep-into-v3 on `default`), the experts succeed 88-97% of the time and 256
+episodes do not show ±5 points: the intervals contain 0 and each has one end
+0.051 to 0.054 from it (door-open-v3 -0.054 to +0.005; soccer-v3 -0.054 to
++0.039; stick-pull-v3 -0.019 to +0.051; sweep-into-v3 -0.031 to +0.054). Where
+returns are "no difference found" (box-close-v3, coffee-push-v3, lever-pull-v3,
+plate-slide-back-side-v3, push-back-v3, shelf-place-v3, soccer-v3,
+stick-pull-v3, sweep-into-v3), the episodes a side that ±5% would take are 563,
+1,341, 378, 428, 1,159, 294, 416, 1,121, 1,473 (the last column of the per-task
+table). That is a floor (an interval as wide as the margin); 80% power at a true
+difference of 0 needs about 3.2 times as many.
 
-Median steps to first success agree within 4 steps on all but two tasks:
-disassemble-v3 (116 against 125; 109 on the `metaworld` solver) and
-push-back-v3 (89 against 84, both solvers).
+Median steps to first success agree within 4 steps on all but one task,
+push-back-v3 (above). disassemble-v3 is 98 against 95 (116 against 125 on 3.10).
 
 <details>
-<summary>Before and after, against the earlier GPU recheck at <code>9b22bb9</code> (default solver)</summary>
+<summary>Before and after, against the 3.10 recheck at <code>973aff4</code> (default solver)</summary>
 
-Same tool, 256 episodes, seed 0. Made by comparing the two files' rows with
-the verdict rules above. Between the two commits: Warp's multi-point search
-for convex pairs, GJK start rules, C 3.10's box-box, the gripper margins kept,
-the weld reference acceleration, Meta-World's reset sequence, and
-task fixes (see CHANGELOG.md).
+Same tool, 256 episodes, seed 0, the same goals. Made by comparing the two
+files' rows with the verdict rules above. Between the two commits Meta-World's
+side moved from C 3.10 to C 4.1 and the port from MuJoCo Warp 3.10 to 4.1: five
+Warp patches deleted (Warp 4.1 does what each fixed), `warp_flush` and
+`warp_cylinder_edge` added, the plate-slide puck's flush table contacts
+excluded, the mocap weld written as MuJoCo 4's 12 values (see CHANGELOG.md
+and differences.md). Changes in the Meta-World counts are the oracle's.
 
-| Task | Success, Meta-World / metaworld-mjx (count of 256), 9b22bb9 → 973aff4 | Success verdict ±5 points, 9b22bb9 → 973aff4 | Return difference, % of Meta-World, 9b22bb9 → 973aff4 | Return verdict ±5%, 9b22bb9 → 973aff4 | Steps to success, median, Meta-World / metaworld-mjx, 973aff4 |
+| Task | Success, Meta-World / metaworld-mjx (count of 256), 973aff4 → 9c522e7 | Success verdict ±5 points, 973aff4 → 9c522e7 | Return difference, % of Meta-World, 973aff4 → 9c522e7 | Return verdict ±5%, 973aff4 → 9c522e7 | Steps to success, median, Meta-World/metaworld-mjx, 9c522e7 |
 |---|---|---|---|---|---|
 | assembly-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.0% → +0.0% | equivalent → equivalent | 89.0/89.0 |
-| basketball-v3 | 248/245 → 248/245 | equivalent → equivalent | +0.1% → -0.7% | equivalent → equivalent | 91.0/92.0 |
-| bin-picking-v3 | 256/256 → 256/256 | equivalent → equivalent | -17.4% → -0.7% | different → equivalent | 118.0/117.0 |
-| box-close-v3 | 225/251 → 225/224 | different → no difference found | -7.4% → -0.7% | different → no difference found | 107.0/108.0 |
-| button-press-topdown-v3 | 256/256 → 256/256 | equivalent → equivalent | +2.6% → +0.7% | equivalent → equivalent | 66.0/65.0 |
-| button-press-topdown-wall-v3 | 256/256 → 256/256 | equivalent → equivalent | +174877.7% → -0.1% | different → equivalent | 57.0/57.0 |
-| button-press-v3 | 256/256 → 256/256 | equivalent → equivalent | +9.6% → -0.4% | different → equivalent | 60.0/60.0 |
-| button-press-wall-v3 | 250/246 → 250/245 | equivalent → equivalent | +34.1% → -0.8% | different → equivalent | 64.0/65.0 |
-| coffee-button-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.3% → -0.6% | equivalent → equivalent | 36.0/36.0 |
-| coffee-pull-v3 | 256/256 → 256/256 | equivalent → equivalent | +1.8% → +0.1% | equivalent → equivalent | 86.0/85.0 |
-| coffee-push-v3 | 256/256 → 256/256 | equivalent → equivalent | +63.0% → -0.8% | different → no difference found | 57.0/57.0 |
-| dial-turn-v3 | 256/255 → 256/256 | equivalent → equivalent | -4.2% → -0.5% | equivalent → equivalent | 72.0/71.0 |
-| disassemble-v3 | 241/256 → 241/239 | different → equivalent | -10.8% → -0.3% | different → equivalent | 116.0/125.0 |
+| basketball-v3 | 248/245 → 247/245 | equivalent → equivalent | -0.7% → -0.5% | equivalent → equivalent | 91.0/91.0 |
+| bin-picking-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.7% → -1.4% | equivalent → equivalent | 123.0/125.0 |
+| box-close-v3 | 225/224 → 248/240 | no difference found → different | -0.7% → +1.7% | no difference found → no difference found | 120.0/118.0 |
+| button-press-topdown-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.7% → +0.1% | equivalent → equivalent | 66.0/65.0 |
+| button-press-topdown-wall-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.1% → -0.7% | equivalent → equivalent | 57.0/57.0 |
+| button-press-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.4% → -0.7% | equivalent → equivalent | 63.0/62.0 |
+| button-press-wall-v3 | 250/245 → 250/246 | equivalent → equivalent | -0.8% → +1.8% | equivalent → equivalent | 64.0/65.0 |
+| coffee-button-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.6% → -0.6% | equivalent → equivalent | 36.0/36.0 |
+| coffee-pull-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.1% → -0.0% | equivalent → equivalent | 80.0/79.0 |
+| coffee-push-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.8% → +7.8% | no difference found → no difference found | 56.0/56.0 |
+| dial-turn-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.5% → -0.3% | equivalent → equivalent | 74.0/73.0 |
+| disassemble-v3 | 241/239 → 241/241 | equivalent → equivalent | -0.3% → +0.6% | equivalent → equivalent | 98.0/95.0 |
 | door-close-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.1% → +0.1% | equivalent → equivalent | 69.0/68.0 |
-| door-lock-v3 | 256/256 → 256/256 | equivalent → equivalent | -1.1% → +0.1% | equivalent → equivalent | 117.5/118.0 |
-| door-open-v3 | 249/243 → 249/243 | no difference found → no difference found | -1.4% → -1.5% | equivalent → equivalent | 80.0/80.0 |
-| door-unlock-v3 | 256/256 → 256/256 | equivalent → equivalent | +2.2% → +2.2% | equivalent → equivalent | 43.0/43.0 |
-| drawer-close-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.1% → -0.0% | equivalent → equivalent | 79.0/79.0 |
-| drawer-open-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.6% → +0.0% | equivalent → equivalent | 88.0/88.0 |
-| faucet-close-v3 | 256/256 → 256/256 | equivalent → equivalent | +6.7% → -0.3% | different → equivalent | 65.0/65.0 |
-| faucet-open-v3 | 256/256 → 256/256 | equivalent → equivalent | -1.1% → -0.3% | equivalent → equivalent | 59.0/59.0 |
-| hammer-v3 | 256/256 → 256/256 | equivalent → equivalent | -34.7% → +0.7% | different → equivalent | 65.0/66.0 |
-| hand-insert-v3 | 256/255 → 256/256 | equivalent → equivalent | +1.4% → +0.9% | equivalent → equivalent | 58.0/58.0 |
-| handle-press-side-v3 | 256/256 → 256/256 | equivalent → equivalent | -1.7% → -1.4% | equivalent → equivalent | 43.0/42.0 |
-| handle-press-v3 | 256/256 → 256/256 | equivalent → equivalent | +13.5% → -1.2% | different → equivalent | 29.5/31.0 |
-| handle-pull-side-v3 | 256/256 → 256/256 | equivalent → equivalent | -1.7% → -0.4% | equivalent → equivalent | 78.0/77.0 |
-| handle-pull-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.8% → -0.1% | equivalent → equivalent | 104.0/105.0 |
-| lever-pull-v3 | 256/256 → 256/256 | equivalent → equivalent | -5.5% → -3.4% | no difference found → no difference found | 80.0/81.0 |
-| peg-insert-side-v3 | 215/234 → 252/254 | different → equivalent | +6.8% → +0.5% | different → equivalent | 74.0/77.0 |
-| peg-unplug-side-v3 | 253/250 → 253/253 | equivalent → equivalent | -2.0% → +0.6% | no difference found → equivalent | 93.0/93.0 |
-| pick-out-of-hole-v3 | 256/256 → 256/256 | equivalent → equivalent | -35.5% → -0.1% | different → equivalent | 115.0/116.0 |
-| pick-place-v3 | 256/256 → 256/256 | equivalent → equivalent | -3.7% → +0.1% | equivalent → equivalent | 53.0/52.0 |
-| pick-place-wall-v3 | 255/255 → 255/256 | equivalent → equivalent | -0.8% → +1.6% | equivalent → equivalent | 86.0/84.0 |
-| plate-slide-back-side-v3 | 256/256 → 256/256 | equivalent → equivalent | +12.0% → -5.3% | different → no difference found | 45.5/45.0 |
-| plate-slide-back-v3 | 256/0 → 256/256 | different → equivalent | -75.4% → +0.1% | different → equivalent | 54.5/56.0 |
-| plate-slide-side-v3 | 256/239 → 256/256 | different → equivalent | +12.2% → +0.2% | different → equivalent | 48.0/48.0 |
-| plate-slide-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.5% → -0.2% | equivalent → equivalent | 51.0/51.0 |
-| push-back-v3 | 253/256 → 253/253 | equivalent → equivalent | -1.1% → -10.4% | no difference found → different | 89.0/84.0 |
-| push-v3 | 256/256 → 256/256 | equivalent → equivalent | -7.5% → +2.1% | different → equivalent | 60.5/60.0 |
-| push-wall-v3 | 256/256 → 256/256 | equivalent → equivalent | -2.7% → +0.1% | equivalent → equivalent | 80.0/80.0 |
+| door-lock-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.1% → -0.1% | equivalent → equivalent | 117.0/117.0 |
+| door-open-v3 | 249/243 → 249/243 | no difference found → no difference found | -1.5% → -1.4% | equivalent → equivalent | 80.0/80.0 |
+| door-unlock-v3 | 256/256 → 256/256 | equivalent → equivalent | +2.2% → -0.1% | equivalent → equivalent | 43.0/43.0 |
+| drawer-close-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.0% → +0.0% | equivalent → equivalent | 78.0/78.0 |
+| drawer-open-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.0% → +0.0% | equivalent → equivalent | 88.0/88.0 |
+| faucet-close-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.3% → -0.5% | equivalent → equivalent | 65.0/65.0 |
+| faucet-open-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.3% → -0.4% | equivalent → equivalent | 59.0/59.0 |
+| hammer-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.7% → +1.1% | equivalent → equivalent | 65.0/66.0 |
+| hand-insert-v3 | 256/256 → 244/251 | equivalent → different | +0.9% → +0.9% | equivalent → equivalent | 58.0/58.0 |
+| handle-press-side-v3 | 256/256 → 256/256 | equivalent → equivalent | -1.4% → -2.2% | equivalent → equivalent | 42.0/40.0 |
+| handle-press-v3 | 256/256 → 256/256 | equivalent → equivalent | -1.2% → -0.9% | equivalent → equivalent | 29.0/30.0 |
+| handle-pull-side-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.4% → -0.5% | equivalent → equivalent | 80.0/80.0 |
+| handle-pull-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.1% → -0.1% | equivalent → equivalent | 104.0/104.5 |
+| lever-pull-v3 | 256/256 → 256/256 | equivalent → equivalent | -3.4% → -3.9% | no difference found → no difference found | 80.0/81.0 |
+| peg-insert-side-v3 | 252/254 → 247/253 | equivalent → equivalent | +0.5% → +2.2% | equivalent → equivalent | 74.0/77.0 |
+| peg-unplug-side-v3 | 253/253 → 248/252 | equivalent → equivalent | +0.6% → +0.3% | equivalent → equivalent | 90.5/91.0 |
+| pick-out-of-hole-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.1% → -0.1% | equivalent → equivalent | 115.0/116.0 |
+| pick-place-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.1% → +0.1% | equivalent → equivalent | 53.0/52.0 |
+| pick-place-wall-v3 | 255/256 → 255/256 | equivalent → equivalent | +1.6% → +1.6% | equivalent → equivalent | 86.0/84.0 |
+| plate-slide-back-side-v3 | 256/256 → 256/256 | equivalent → equivalent | -5.3% → -5.0% | no difference found → no difference found | 45.5/45.0 |
+| plate-slide-back-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.1% → +0.1% | equivalent → equivalent | 54.5/56.0 |
+| plate-slide-side-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.2% → +1.0% | equivalent → equivalent | 48.0/48.0 |
+| plate-slide-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.2% → +0.0% | equivalent → equivalent | 51.0/51.0 |
+| push-back-v3 | 253/253 → 255/256 | equivalent → equivalent | -10.4% → -4.9% | different → no difference found | 90.0/85.0 |
+| push-v3 | 256/256 → 256/256 | equivalent → equivalent | +2.1% → +2.6% | equivalent → equivalent | 60.0/60.0 |
+| push-wall-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.1% → +0.2% | equivalent → equivalent | 80.0/79.5 |
 | reach-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.0% → +0.0% | equivalent → equivalent | 47.0/45.5 |
 | reach-wall-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.1% → +0.1% | equivalent → equivalent | 47.0/45.0 |
-| shelf-place-v3 | 256/250 → 256/256 | equivalent → equivalent | -6.6% → -2.0% | different → no difference found | 90.5/90.0 |
-| soccer-v3 | 228/244 → 228/223 | different → no difference found | +8.0% → -4.3% | different → no difference found | 74.5/70.0 |
-| stick-pull-v3 | 238/243 → 238/243 | no difference found → no difference found | -0.7% → -15.1% | no difference found → different | 108.0/106.0 |
-| stick-push-v3 | 256/256 → 256/255 | equivalent → equivalent | +38.9% → -0.5% | different → equivalent | 33.0/32.0 |
-| sweep-into-v3 | 231/238 → 231/234 | no difference found → no difference found | -2.7% → +7.6% | no difference found → no difference found | 55.0/54.0 |
-| sweep-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.2% → +0.0% | equivalent → equivalent | 87.5/88.0 |
-| window-close-v3 | 256/256 → 256/256 | equivalent → equivalent | +1.7% → -0.5% | equivalent → equivalent | 80.0/80.0 |
-| window-open-v3 | 256/256 → 256/256 | equivalent → equivalent | -3.2% → -2.7% | different → different | 88.0/87.0 |
+| shelf-place-v3 | 256/256 → 228/228 | equivalent → equivalent | -2.0% → -1.0% | no difference found → no difference found | 91.0/90.0 |
+| soccer-v3 | 228/223 → 228/226 | no difference found → no difference found | -4.3% → -2.3% | no difference found → no difference found | 75.0/71.0 |
+| stick-pull-v3 | 238/243 → 239/243 | no difference found → no difference found | -15.1% → -10.2% | different → no difference found | 107.0/106.0 |
+| stick-push-v3 | 256/255 → 256/256 | equivalent → equivalent | -0.5% → -0.1% | equivalent → equivalent | 33.0/32.0 |
+| sweep-into-v3 | 231/234 → 231/234 | no difference found → no difference found | +7.6% → -8.1% | no difference found → no difference found | 55.0/54.0 |
+| sweep-v3 | 256/256 → 256/256 | equivalent → equivalent | +0.0% → +0.0% | equivalent → equivalent | 86.0/86.0 |
+| window-close-v3 | 256/256 → 256/256 | equivalent → equivalent | -0.5% → -0.6% | equivalent → equivalent | 80.0/80.0 |
+| window-open-v3 | 256/256 → 256/256 | equivalent → equivalent | -2.7% → -2.9% | different → different | 88.0/87.0 |
 
 </details>
 
@@ -296,114 +346,114 @@ floor described above.
 | Task | Solver | Success, Meta-World | Success, metaworld-mjx | Difference, 90% CI | Verdict, run's margin | Verdict, ±5 points | Steps to success (median) |
 |---|---|---:|---:|---|---|---|---|
 | assembly-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 89.0 / 89.0 |
-| button-press-wall-v3 | default | 250/256 | 245/256 | -0.05 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 64.0 / 65.0 |
-| coffee-pull-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 86.0 / 85.0 |
+| button-press-wall-v3 | default | 250/256 | 246/256 | -0.04 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 64.0 / 65.0 |
+| coffee-pull-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 80.0 / 79.0 |
 | door-open-v3 | default | 249/256 | 243/256 | -0.05 to +0.01 | equivalent within ±10 points | no difference found | 80.0 / 80.0 |
 | faucet-open-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 59.0 / 59.0 |
-| handle-pull-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 104.0 / 105.0 |
+| handle-pull-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 104.0 / 104.5 |
 | pick-out-of-hole-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 115.0 / 116.0 |
 | plate-slide-side-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 48.0 / 48.0 |
 | reach-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 47.0 / 45.5 |
-| stick-push-v3 | default | 256/256 | 255/256 | -0.02 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 33.0 / 32.0 |
-| basketball-v3 | default | 248/256 | 245/256 | -0.04 to +0.02 | equivalent within ±10 points | equivalent within ±5 points | 91.0 / 92.0 |
+| stick-push-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 33.0 / 32.0 |
+| basketball-v3 | default | 247/256 | 245/256 | -0.04 to +0.02 | equivalent within ±10 points | equivalent within ±5 points | 91.0 / 91.0 |
 | button-press-topdown-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 66.0 / 65.0 |
-| disassemble-v3 | default | 241/256 | 239/256 | -0.04 to +0.03 | equivalent within ±10 points | equivalent within ±5 points | 116.0 / 125.0 |
+| disassemble-v3 | default | 241/256 | 241/256 | -0.04 to +0.04 | equivalent within ±10 points | equivalent within ±5 points | 98.0 / 95.0 |
 | door-unlock-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 43.0 / 43.0 |
 | hammer-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 65.0 / 66.0 |
-| hand-insert-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 58.0 / 58.0 |
+| hand-insert-v3 | default | 244/256 | 251/256 | +0.00 to +0.06 | equivalent within ±10 points | different | 58.0 / 58.0 |
 | pick-place-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 53.0 / 52.0 |
 | plate-slide-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 51.0 / 51.0 |
 | reach-wall-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 47.0 / 45.0 |
 | sweep-into-v3 | default | 231/256 | 234/256 | -0.03 to +0.05 | equivalent within ±10 points | no difference found | 55.0 / 54.0 |
-| bin-picking-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 118.0 / 117.0 |
+| bin-picking-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 123.0 / 125.0 |
 | button-press-topdown-wall-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 57.0 / 57.0 |
-| dial-turn-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 72.0 / 71.0 |
-| drawer-close-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 79.0 / 79.0 |
-| handle-press-side-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 43.0 / 42.0 |
+| dial-turn-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 74.0 / 73.0 |
+| drawer-close-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 78.0 / 78.0 |
+| handle-press-side-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 42.0 / 40.0 |
 | lever-pull-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 80.0 / 81.0 |
 | pick-place-wall-v3 | default | 255/256 | 256/256 | -0.01 to +0.02 | equivalent within ±10 points | equivalent within ±5 points | 86.0 / 84.0 |
-| push-back-v3 | default | 253/256 | 253/256 | -0.02 to +0.02 | equivalent within ±10 points | equivalent within ±5 points | 89.0 / 84.0 |
-| shelf-place-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 90.5 / 90.0 |
-| sweep-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 87.5 / 88.0 |
-| box-close-v3 | default | 225/256 | 224/256 | -0.05 to +0.04 | equivalent within ±10 points | no difference found | 107.0 / 108.0 |
+| push-back-v3 | default | 255/256 | 256/256 | -0.01 to +0.02 | equivalent within ±10 points | equivalent within ±5 points | 90.0 / 85.0 |
+| shelf-place-v3 | default | 228/256 | 228/256 | -0.05 to +0.05 | equivalent within ±10 points | equivalent within ±5 points | 91.0 / 90.0 |
+| sweep-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 86.0 / 86.0 |
+| box-close-v3 | default | 248/256 | 240/256 | -0.06 to -0.00 | equivalent within ±10 points | different | 120.0 / 118.0 |
 | coffee-button-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 36.0 / 36.0 |
 | door-close-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 69.0 / 68.0 |
 | drawer-open-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 88.0 / 88.0 |
-| handle-press-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 29.5 / 31.0 |
-| peg-insert-side-v3 | default | 252/256 | 254/256 | -0.01 to +0.03 | equivalent within ±10 points | equivalent within ±5 points | 74.0 / 77.0 |
+| handle-press-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 29.0 / 30.0 |
+| peg-insert-side-v3 | default | 247/256 | 253/256 | +0.00 to +0.05 | equivalent within ±10 points | equivalent within ±5 points | 74.0 / 77.0 |
 | plate-slide-back-side-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 45.5 / 45.0 |
-| push-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 60.5 / 60.0 |
-| soccer-v3 | default | 228/256 | 223/256 | -0.07 to +0.03 | equivalent within ±10 points | no difference found | 74.5 / 70.0 |
+| push-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 60.0 / 60.0 |
+| soccer-v3 | default | 228/256 | 226/256 | -0.05 to +0.04 | equivalent within ±10 points | no difference found | 75.0 / 71.0 |
 | window-close-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 80.0 / 80.0 |
-| button-press-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 60.0 / 60.0 |
-| coffee-push-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 57.0 / 57.0 |
-| door-lock-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 117.5 / 118.0 |
+| button-press-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 63.0 / 62.0 |
+| coffee-push-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 56.0 / 56.0 |
+| door-lock-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 117.0 / 117.0 |
 | faucet-close-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 65.0 / 65.0 |
-| handle-pull-side-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 78.0 / 77.0 |
-| peg-unplug-side-v3 | default | 253/256 | 253/256 | -0.02 to +0.02 | equivalent within ±10 points | equivalent within ±5 points | 93.0 / 93.0 |
+| handle-pull-side-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 80.0 / 80.0 |
+| peg-unplug-side-v3 | default | 248/256 | 252/256 | -0.01 to +0.04 | equivalent within ±10 points | equivalent within ±5 points | 90.5 / 91.0 |
 | plate-slide-back-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 54.5 / 56.0 |
-| push-wall-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 80.0 / 80.0 |
-| stick-pull-v3 | default | 238/256 | 243/256 | -0.02 to +0.06 | equivalent within ±10 points | no difference found | 108.0 / 106.0 |
+| push-wall-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 80.0 / 79.5 |
+| stick-pull-v3 | default | 239/256 | 243/256 | -0.02 to +0.05 | equivalent within ±10 points | no difference found | 107.0 / 106.0 |
 | window-open-v3 | default | 256/256 | 256/256 | -0.01 to +0.01 | equivalent within ±10 points | equivalent within ±5 points | 88.0 / 87.0 |
 
 | Task | Solver | Return, Meta-World (mean, sd) | Return, metaworld-mjx (mean, sd) | Difference, Welch 90% CI | Verdict, ±5% | Episodes a side for ±5% |
 |---|---|---:|---:|---|---|---:|
-| assembly-v3 | default | 4310, 34 | 4312, 33 | +0.0% (-0.1% to +0.2%) | equivalent within ±5% | 2 |
-| button-press-wall-v3 | default | 3142, 232 | 3116, 257 | -0.8% (-2.0% to +0.3%) | equivalent within ±5% | 14 |
-| coffee-pull-v3 | default | 4209, 33 | 4213, 34 | +0.1% (-0.0% to +0.2%) | equivalent within ±5% | 2 |
-| door-open-v3 | default | 4402, 424 | 4337, 568 | -1.5% (-3.1% to +0.2%) | equivalent within ±5% | 29 |
-| faucet-open-v3 | default | 4137, 142 | 4124, 147 | -0.3% (-0.8% to +0.2%) | equivalent within ±5% | 3 |
-| handle-pull-v3 | default | 3994, 115 | 3990, 113 | -0.1% (-0.5% to +0.3%) | equivalent within ±5% | 2 |
-| pick-out-of-hole-v3 | default | 3895, 50 | 3891, 50 | -0.1% (-0.3% to +0.1%) | equivalent within ±5% | 2 |
-| plate-slide-side-v3 | default | 3783, 527 | 3792, 489 | +0.2% (-1.7% to +2.2%) | equivalent within ±5% | 40 |
+| assembly-v3 | default | 4311, 34 | 4313, 33 | +0.0% (-0.1% to +0.2%) | equivalent within ±5% | 2 |
+| button-press-wall-v3 | default | 3685, 403 | 3750, 444 | +1.8% (+0.1% to +3.4%) | equivalent within ±5% | 29 |
+| coffee-pull-v3 | default | 4260, 29 | 4260, 29 | -0.0% (-0.1% to +0.1%) | equivalent within ±5% | 2 |
+| door-open-v3 | default | 4383, 428 | 4321, 570 | -1.4% (-3.1% to +0.3%) | equivalent within ±5% | 29 |
+| faucet-open-v3 | default | 4142, 131 | 4127, 134 | -0.4% (-0.8% to +0.1%) | equivalent within ±5% | 3 |
+| handle-pull-v3 | default | 3996, 117 | 3991, 111 | -0.1% (-0.6% to +0.3%) | equivalent within ±5% | 2 |
+| pick-out-of-hole-v3 | default | 3928, 39 | 3925, 35 | -0.1% (-0.2% to +0.1%) | equivalent within ±5% | 2 |
+| plate-slide-side-v3 | default | 4052, 395 | 4091, 382 | +1.0% (-0.4% to +2.4%) | equivalent within ±5% | 20 |
 | reach-v3 | default | 4839, 21 | 4841, 20 | +0.0% (-0.0% to +0.1%) | equivalent within ±5% | 2 |
-| stick-push-v3 | default | 793, 21 | 789, 48 | -0.5% (-1.2% to +0.2%) | equivalent within ±5% | 5 |
-| basketball-v3 | default | 4083, 782 | 4055, 871 | -0.7% (-3.6% to +2.3%) | equivalent within ±5% | 90 |
-| button-press-topdown-v3 | default | 3661, 283 | 3688, 274 | +0.7% (-0.4% to +1.8%) | equivalent within ±5% | 13 |
-| disassemble-v3 | default | 3631, 1048 | 3621, 1074 | -0.3% (-4.5% to +4.0%) | equivalent within ±5% | 185 |
-| door-unlock-v3 | default | 3624, 214 | 3703, 215 | +2.2% (+1.3% to +3.0%) | equivalent within ±5% | 8 |
-| hammer-v3 | default | 3656, 848 | 3680, 820 | +0.7% (-2.7% to +4.0%) | equivalent within ±5% | 113 |
-| hand-insert-v3 | default | 4331, 719 | 4371, 696 | +0.9% (-1.5% to +3.3%) | equivalent within ±5% | 58 |
+| stick-push-v3 | default | 834, 19 | 833, 18 | -0.1% (-0.4% to +0.2%) | equivalent within ±5% | 2 |
+| basketball-v3 | default | 4075, 820 | 4052, 880 | -0.5% (-3.6% to +2.5%) | equivalent within ±5% | 95 |
+| button-press-topdown-v3 | default | 3587, 286 | 3591, 292 | +0.1% (-1.1% to +1.3%) | equivalent within ±5% | 15 |
+| disassemble-v3 | default | 3709, 1040 | 3731, 1057 | +0.6% (-3.5% to +4.7%) | equivalent within ±5% | 174 |
+| door-unlock-v3 | default | 4402, 91 | 4399, 99 | -0.1% (-0.4% to +0.2%) | equivalent within ±5% | 2 |
+| hammer-v3 | default | 2673, 536 | 2704, 529 | +1.1% (-1.8% to +4.0%) | equivalent within ±5% | 86 |
+| hand-insert-v3 | default | 4503, 319 | 4544, 228 | +0.9% (+0.0% to +1.8%) | equivalent within ±5% | 9 |
 | pick-place-v3 | default | 4537, 30 | 4540, 31 | +0.1% (-0.0% to +0.2%) | equivalent within ±5% | 2 |
-| plate-slide-v3 | default | 4594, 80 | 4585, 102 | -0.2% (-0.5% to +0.1%) | equivalent within ±5% | 2 |
+| plate-slide-v3 | default | 4610, 14 | 4611, 13 | +0.0% (-0.0% to +0.1%) | equivalent within ±5% | 2 |
 | reach-wall-v3 | default | 4802, 38 | 4808, 35 | +0.1% (+0.0% to +0.2%) | equivalent within ±5% | 2 |
-| sweep-into-v3 | default | 1806, 1533 | 1943, 1616 | +7.6% (-5.1% to +20.3%) | no difference found | 1646 |
-| bin-picking-v3 | default | 3933, 271 | 3905, 322 | -0.7% (-1.8% to +0.4%) | equivalent within ±5% | 13 |
-| button-press-topdown-wall-v3 | default | 2128, 18 | 2126, 18 | -0.1% (-0.2% to -0.0%) | equivalent within ±5% | 2 |
-| dial-turn-v3 | default | 4092, 120 | 4072, 134 | -0.5% (-0.9% to -0.0%) | equivalent within ±5% | 3 |
-| drawer-close-v3 | default | 4247, 26 | 4246, 25 | -0.0% (-0.1% to +0.1%) | equivalent within ±5% | 2 |
-| handle-press-side-v3 | default | 1122, 99 | 1106, 103 | -1.4% (-2.7% to -0.0%) | equivalent within ±5% | 18 |
-| lever-pull-v3 | default | 814, 378 | 787, 326 | -3.4% (-9.7% to +2.9%) | no difference found | 407 |
-| pick-place-wall-v3 | default | 4197, 776 | 4265, 648 | +1.6% (-0.9% to +4.1%) | equivalent within ±5% | 63 |
-| push-back-v3 | default | 476, 301 | 427, 308 | -10.4% (-19.7% to -1.1%) | different | 884 |
-| shelf-place-v3 | default | 2584, 592 | 2533, 601 | -2.0% (-5.3% to +1.4%) | no difference found | 116 |
-| sweep-v3 | default | 4369, 61 | 4371, 61 | +0.0% (-0.2% to +0.2%) | equivalent within ±5% | 2 |
-| box-close-v3 | default | 2862, 1420 | 2842, 1421 | -0.7% (-7.9% to +6.5%) | no difference found | 534 |
-| coffee-button-v3 | default | 505, 18 | 502, 18 | -0.6% (-1.1% to -0.0%) | equivalent within ±5% | 3 |
-| door-close-v3 | default | 4454, 48 | 4458, 48 | +0.1% (-0.1% to +0.2%) | equivalent within ±5% | 2 |
+| sweep-into-v3 | default | 1708, 1463 | 1570, 1352 | -8.1% (-20.1% to +3.9%) | no difference found | 1473 |
+| bin-picking-v3 | default | 3813, 347 | 3760, 418 | -1.4% (-2.9% to +0.1%) | equivalent within ±5% | 23 |
+| button-press-topdown-wall-v3 | default | 2140, 59 | 2124, 95 | -0.7% (-1.3% to -0.2%) | equivalent within ±5% | 3 |
+| dial-turn-v3 | default | 4062, 107 | 4049, 117 | -0.3% (-0.7% to +0.1%) | equivalent within ±5% | 2 |
+| drawer-close-v3 | default | 4248, 25 | 4248, 25 | +0.0% (-0.1% to +0.1%) | equivalent within ±5% | 2 |
+| handle-press-side-v3 | default | 1032, 98 | 1009, 89 | -2.2% (-3.5% to -0.8%) | equivalent within ±5% | 18 |
+| lever-pull-v3 | default | 844, 375 | 811, 328 | -3.9% (-10.0% to +2.2%) | no difference found | 378 |
+| pick-place-wall-v3 | default | 4183, 801 | 4249, 699 | +1.6% (-1.0% to +4.2%) | equivalent within ±5% | 70 |
+| push-back-v3 | default | 453, 328 | 431, 335 | -4.9% (-15.6% to +5.8%) | no difference found | 1159 |
+| shelf-place-v3 | default | 2516, 921 | 2491, 931 | -1.0% (-6.3% to +4.4%) | no difference found | 294 |
+| sweep-v3 | default | 4377, 60 | 4378, 57 | +0.0% (-0.2% to +0.2%) | equivalent within ±5% | 2 |
+| box-close-v3 | default | 2678, 1356 | 2724, 1374 | +1.7% (-5.7% to +9.1%) | no difference found | 563 |
+| coffee-button-v3 | default | 505, 18 | 503, 18 | -0.6% (-1.1% to -0.0%) | equivalent within ±5% | 3 |
+| door-close-v3 | default | 4454, 48 | 4458, 49 | +0.1% (-0.1% to +0.3%) | equivalent within ±5% | 2 |
 | drawer-open-v3 | default | 4038, 39 | 4039, 38 | +0.0% (-0.1% to +0.2%) | equivalent within ±5% | 2 |
-| handle-press-v3 | default | 1280, 179 | 1264, 210 | -1.2% (-3.5% to +1.0%) | equivalent within ±5% | 51 |
-| peg-insert-side-v3 | default | 4264, 537 | 4286, 397 | +0.5% (-1.1% to +2.1%) | equivalent within ±5% | 27 |
-| plate-slide-back-side-v3 | default | 1176, 566 | 1113, 494 | -5.3% (-11.9% to +1.2%) | no difference found | 443 |
-| push-v3 | default | 4391, 713 | 4483, 494 | +2.1% (+0.1% to +4.1%) | equivalent within ±5% | 43 |
-| soccer-v3 | default | 2846, 1198 | 2725, 1186 | -4.3% (-10.4% to +1.9%) | no difference found | 380 |
-| window-close-v3 | default | 3568, 126 | 3550, 129 | -0.5% (-1.0% to +0.0%) | equivalent within ±5% | 3 |
-| button-press-v3 | default | 507, 15 | 505, 16 | -0.4% (-0.8% to +0.1%) | equivalent within ±5% | 3 |
-| coffee-push-v3 | default | 1955, 1696 | 1939, 1678 | -0.8% (-13.4% to +11.8%) | no difference found | 1612 |
-| door-lock-v3 | default | 3458, 43 | 3461, 43 | +0.1% (-0.1% to +0.3%) | equivalent within ±5% | 2 |
-| faucet-close-v3 | default | 3772, 475 | 3761, 480 | -0.3% (-2.1% to +1.5%) | equivalent within ±5% | 35 |
-| handle-pull-side-v3 | default | 3047, 220 | 3036, 210 | -0.4% (-1.4% to +0.7%) | equivalent within ±5% | 11 |
-| peg-unplug-side-v3 | default | 1173, 298 | 1180, 267 | +0.6% (-2.9% to +4.1%) | equivalent within ±5% | 127 |
+| handle-press-v3 | default | 1281, 206 | 1270, 226 | -0.9% (-3.3% to +1.6%) | equivalent within ±5% | 62 |
+| peg-insert-side-v3 | default | 4164, 783 | 4254, 483 | +2.2% (-0.1% to +4.4%) | equivalent within ±5% | 53 |
+| plate-slide-back-side-v3 | default | 1161, 550 | 1103, 480 | -5.0% (-11.4% to +1.5%) | no difference found | 428 |
+| push-v3 | default | 4245, 704 | 4353, 538 | +2.6% (+0.4% to +4.7%) | equivalent within ±5% | 48 |
+| soccer-v3 | default | 2788, 1250 | 2725, 1192 | -2.3% (-8.6% to +4.1%) | no difference found | 416 |
+| window-close-v3 | default | 3635, 104 | 3614, 114 | -0.6% (-1.0% to -0.1%) | equivalent within ±5% | 2 |
+| button-press-v3 | default | 439, 15 | 437, 16 | -0.7% (-1.2% to -0.1%) | equivalent within ±5% | 3 |
+| coffee-push-v3 | default | 2478, 1964 | 2672, 1936 | +7.8% (-3.6% to +19.3%) | no difference found | 1341 |
+| door-lock-v3 | default | 3423, 171 | 3420, 192 | -0.1% (-0.8% to +0.7%) | equivalent within ±5% | 7 |
+| faucet-close-v3 | default | 3772, 475 | 3754, 478 | -0.5% (-2.3% to +1.4%) | equivalent within ±5% | 35 |
+| handle-pull-side-v3 | default | 3156, 206 | 3142, 189 | -0.5% (-1.4% to +0.5%) | equivalent within ±5% | 9 |
+| peg-unplug-side-v3 | default | 1124, 331 | 1128, 320 | +0.3% (-3.9% to +4.5%) | equivalent within ±5% | 182 |
 | plate-slide-back-v3 | default | 1147, 79 | 1148, 86 | +0.1% (-0.9% to +1.2%) | equivalent within ±5% | 12 |
-| push-wall-v3 | default | 4462, 48 | 4465, 49 | +0.1% (-0.1% to +0.2%) | equivalent within ±5% | 2 |
-| stick-pull-v3 | default | 589, 513 | 500, 287 | -15.1% (-25.4% to -4.8%) | different | 1077 |
-| window-open-v3 | default | 2180, 386 | 2122, 394 | -2.7% (-5.3% to -0.1%) | different | 70 |
+| push-wall-v3 | default | 4456, 49 | 4463, 47 | +0.2% (+0.0% to +0.3%) | equivalent within ±5% | 2 |
+| stick-pull-v3 | default | 749, 564 | 673, 513 | -10.2% (-20.7% to +0.3%) | no difference found | 1121 |
+| window-open-v3 | default | 2164, 392 | 2100, 399 | -2.9% (-5.6% to -0.3%) | different | 73 |
 
 </details>
 
 ## Drift: the same actions, open loop
 
-`tools/drift.py`, `docs/data/drift-gpu-973aff4.jsonl`. The same 500 actions
+`tools/drift.py`, `docs/data/drift-gpu-9c522e7.jsonl`. The same 500 actions
 on both sides from the same reset, 8 episodes a task, with Meta-World's
 expert's actions and with uniform random ones in [-1, 1]. The gap is in the
 observation's objects part (positions and quaternions) at steps 1, 10, 50,
@@ -411,21 +461,22 @@ observation's objects part (positions and quaternions) at steps 1, 10, 50,
 
 | Gap in the objects' observation, median over the 50 tasks of the task's median (largest over tasks) | Step 1 | 10 | 50 | 100 | 500 |
 |---|---:|---:|---:|---:|---:|
-| Expert actions | 2.5e-8 (1.4e-4) | 2.6e-8 (1.8e-4) | 3.3e-7 (1.2e-2) | 4.9e-6 (2.3e-2) | 4.2e-5 (1.6 soccer-v3) |
-| Random actions | 2.5e-8 (1.4e-4) | 2.5e-8 (1.8e-4) | 2.9e-8 (1.7e-3) | 2.9e-8 (1.8e-3) | 3.7e-8 (1.4 stick-pull-v3) |
+| Expert actions, `973aff4` (3.10) | 2.5e-8 (1.4e-4) | 2.6e-8 (1.8e-4) | 3.3e-7 (1.2e-2) | 4.9e-6 (2.3e-2) | 4.2e-5 (1.6 soccer-v3) |
+| Expert actions, `9c522e7` (4.1) | 2.6e-8 (1.1e-3) | 3.4e-8 (7.9e-5) | 8.1e-7 (1.0e-2) | 2.2e-6 (8.9e-2) | 1.8e-5 (1.6 soccer-v3) |
+| Random actions, `973aff4` (3.10) | 2.5e-8 (1.4e-4) | 2.5e-8 (1.8e-4) | 2.9e-8 (1.7e-3) | 2.9e-8 (1.8e-3) | 3.7e-8 (1.4 stick-pull-v3) |
+| Random actions, `9c522e7` (4.1) | 2.5e-8 (1.1e-3) | 3.0e-8 (7.9e-5) | 3.5e-8 (1.1e-4) | 3.5e-8 (1.8e-4) | 5.2e-8 (1.6 pick-place-wall-v3) |
 
-Open loop, contacts decide: with expert actions, 12 tasks have an object that ends up
-more than 1 cm from Meta-World's at some step (door-lock-v3 at step 454,
-door-unlock-v3 351, faucet-open-v3 347, shelf-place-v3 200, stick-pull-v3 88,
-button-press-wall-v3 455, coffee-push-v3 189, faucet-close-v3 305,
-lever-pull-v3 272, peg-unplug-side-v3 119, push-back-v3 314, soccer-v3 156,
-the earliest episode in each); with random actions, 11 tasks (assembly-v3,
-pick-place-wall-v3, push-v3, reach-v3, box-close-v3, drawer-close-v3,
-hammer-v3, pick-place-v3, push-wall-v3, reach-wall-v3, stick-push-v3). The
-noise-floor section below is where to read how much float32 rounding alone
-moves a result. Successes under the expert
-agree in all 8 episodes on 48 tasks (push-back-v3 8 against 7,
-stick-pull-v3 7 against 8), and under random actions on all 50.
+Open loop, contacts decide: with expert actions, 13 tasks (12 on 3.10) have an
+object that ends up more than 1 cm from Meta-World's at some step (door-lock-v3
+422, faucet-open-v3 347, push-v3 175, shelf-place-v3 82, stick-pull-v3 262,
+sweep-into-v3 56, box-close-v3 99, button-press-wall-v3 357, coffee-push-v3 462,
+faucet-close-v3 410, lever-pull-v3 350, peg-unplug-side-v3 91, soccer-v3 152,
+the first step in the earliest episode); with random actions, 9 tasks (11 on
+3.10): assembly-v3, pick-place-wall-v3, push-v3, reach-v3, drawer-close-v3,
+hammer-v3, push-wall-v3, reach-wall-v3, stick-push-v3. The noise-floor section
+below is where to read how much float32 rounding alone moves a result. Successes
+under the expert agree in all 8 episodes on all 50 tasks (3.10: 48; push-back-v3
+8 against 7, stick-pull-v3 7 against 8), and under random actions on all 50.
 
 <details>
 <summary>Per task, both action sources</summary>
@@ -436,218 +487,249 @@ step at which an object is more than 1 mm and 1 cm away: median over episodes
 
 | Task | Actions | Objects' gap, median (max), at step 1 | 10 | 50 | 100 | 500 | Object > 1 mm, first step: median (earliest) | > 1 cm | Successes |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| assembly-v3 | expert | 2e-08 (2e-08) | 3e-08 (3e-08) | 3e-07 (3e-04) | 9e-07 (1e-04) | 8e-06 (2e-04) | never (never) | never (never) | 8 / 8 of 8 |
-| assembly-v3 | random | 2e-08 (2e-08) | 3e-08 (3e-08) | 3e-08 (4e-08) | 3e-08 (4e-08) | 4e-08 (7e-01) | never (147) | never (251) | 0 / 0 of 8 |
-| basketball-v3 | expert | 1e-04 (1e-04) | 1e-06 (1e-06) | 8e-07 (1e-05) | 1e-06 (1e-05) | 1e-05 (2e-04) | never (never) | never (never) | 8 / 8 of 8 |
-| basketball-v3 | random | 1e-04 (1e-04) | 1e-06 (1e-06) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (6e-03) | never (490) | never (never) | 0 / 0 of 8 |
-| bin-picking-v3 | expert | 2e-08 (6e-08) | 2e-08 (8e-08) | 2e-07 (1e-02) | 1e-04 (1e-03) | 2e-04 (7e-04) | never (51) | never (never) | 8 / 8 of 8 |
-| bin-picking-v3 | random | 2e-08 (6e-08) | 2e-08 (8e-08) | 2e-08 (2e-07) | 3e-08 (2e-07) | 3e-08 (2e-07) | never (never) | never (never) | 0 / 0 of 8 |
-| box-close-v3 | expert | 3e-08 (1e-07) | 1e-06 (6e-05) | 6e-05 (8e-04) | 5e-04 (4e-03) | 5e-04 (5e-03) | 131 (72) | never (never) | 6 / 6 of 8 |
-| box-close-v3 | random | 3e-08 (1e-07) | 3e-08 (3e-06) | 2e-07 (1e-06) | 2e-07 (1e-06) | 4e-07 (2e-02) | never (211) | never (215) | 0 / 0 of 8 |
-| button-press-topdown-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 9e-05 (6e-04) | 2e-04 (9e-03) | 74 (67) | never (never) | 8 / 8 of 8 |
+| assembly-v3 | expert | 2e-08 (2e-08) | 3e-08 (3e-08) | 2e-07 (2e-07) | 4e-07 (2e-06) | 3e-05 (9e-05) | never (never) | never (never) | 8 / 8 of 8 |
+| assembly-v3 | random | 2e-08 (2e-08) | 2e-08 (3e-08) | 3e-08 (3e-08) | 3e-08 (3e-08) | 4e-08 (7e-01) | never (147) | never (228) | 0 / 0 of 8 |
+| basketball-v3 | expert | 1e-04 (1e-04) | 1e-06 (1e-06) | 5e-06 (2e-04) | 5e-06 (3e-04) | 9e-06 (3e-04) | never (never) | never (never) | 8 / 8 of 8 |
+| basketball-v3 | random | 1e-04 (1e-04) | 1e-06 (1e-06) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (1e-03) | never (never) | never (never) | 0 / 0 of 8 |
+| bin-picking-v3 | expert | 2e-08 (6e-08) | 2e-08 (8e-08) | 1e-06 (1e-02) | 1e-05 (9e-04) | 7e-06 (1e-03) | never (111) | never (never) | 8 / 8 of 8 |
+| bin-picking-v3 | random | 2e-08 (6e-08) | 2e-08 (8e-08) | 1e-08 (3e-08) | 1e-08 (3e-08) | 1e-08 (3e-08) | never (never) | never (never) | 0 / 0 of 8 |
+| box-close-v3 | expert | 3e-08 (2e-07) | 4e-07 (2e-06) | 2e-04 (3e-04) | 1e-03 (9e-02) | 7e-04 (1e-02) | 115 (82) | never (99) | 8 / 8 of 8 |
+| box-close-v3 | random | 3e-08 (1e-07) | 3e-08 (1e-05) | 2e-07 (2e-05) | 2e-07 (2e-05) | 9e-07 (8e-03) | never (132) | never (never) | 0 / 0 of 8 |
+| button-press-topdown-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 4e-07 (6e-04) | 3e-08 (8e-05) | 74 (64) | never (never) | 8 / 8 of 8 |
 | button-press-topdown-v3 | random | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| button-press-topdown-wall-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (4e-07) | 8e-05 (2e-04) | 8e-05 (1e-04) | 64 (61) | never (never) | 8 / 8 of 8 |
+| button-press-topdown-wall-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-07 (3e-06) | 2e-08 (4e-06) | 63 (57) | never (never) | 8 / 8 of 8 |
 | button-press-topdown-wall-v3 | random | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| button-press-v3 | expert | 3e-08 (4e-08) | 2e-08 (3e-08) | 3e-08 (7e-05) | 4e-05 (6e-04) | 4e-05 (7e-04) | 64 (62) | never (never) | 8 / 8 of 8 |
+| button-press-v3 | expert | 3e-08 (4e-08) | 2e-08 (3e-08) | 3e-08 (8e-05) | 5e-06 (1e-05) | 3e-06 (2e-05) | 62 (57) | never (never) | 8 / 8 of 8 |
 | button-press-v3 | random | 3e-08 (4e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| button-press-wall-v3 | expert | 3e-08 (4e-08) | 2e-08 (3e-08) | 3e-08 (1e-07) | 6e-05 (4e-04) | 8e-04 (3e-03) | 114 (80) | never (455) | 8 / 8 of 8 |
+| button-press-wall-v3 | expert | 3e-08 (4e-08) | 2e-08 (3e-08) | 3e-08 (1e-07) | 2e-05 (4e-05) | 4e-04 (6e-03) | 85 (79) | 455 (357) | 8 / 8 of 8 |
 | button-press-wall-v3 | random | 3e-08 (4e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| coffee-button-v3 | expert | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-07 (3e-06) | 2e-05 (7e-05) | 1e-04 (3e-04) | never (never) | never (never) | 8 / 8 of 8 |
+| coffee-button-v3 | expert | 3e-08 (5e-08) | 3e-08 (5e-08) | 9e-08 (2e-05) | 2e-06 (2e-05) | 5e-07 (1e-06) | never (never) | never (never) | 8 / 8 of 8 |
 | coffee-button-v3 | random | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-08 (5e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| coffee-pull-v3 | expert | 5e-08 (7e-08) | 2e-06 (7e-06) | 9e-04 (1e-02) | 2e-03 (2e-02) | 2e-03 (2e-02) | 52 (49) | never (never) | 8 / 8 of 8 |
-| coffee-pull-v3 | random | 5e-08 (7e-08) | 2e-06 (7e-06) | 1e-06 (1e-05) | 2e-06 (1e-05) | 4e-06 (1e-05) | never (never) | never (never) | 0 / 0 of 8 |
-| coffee-push-v3 | expert | 4e-08 (8e-08) | 2e-07 (4e-06) | 2e-03 (1e-02) | 2e-03 (2e-02) | 8e-03 (6e-02) | never (48) | never (189) | 8 / 8 of 8 |
-| coffee-push-v3 | random | 4e-08 (8e-08) | 1e-07 (4e-06) | 3e-06 (4e-06) | 2e-06 (4e-06) | 2e-06 (3e-06) | never (never) | never (never) | 0 / 0 of 8 |
-| dial-turn-v3 | expert | 3e-08 (4e-08) | 3e-08 (4e-08) | 3e-08 (9e-08) | 2e-06 (2e-03) | 6e-06 (1e-04) | never (81) | never (never) | 8 / 8 of 8 |
+| coffee-pull-v3 | expert | 1e-07 (2e-07) | 1e-05 (4e-05) | 3e-04 (2e-03) | 7e-04 (4e-03) | 1e-03 (4e-03) | never (never) | never (never) | 8 / 8 of 8 |
+| coffee-pull-v3 | random | 1e-07 (2e-07) | 1e-05 (4e-05) | 2e-05 (3e-05) | 2e-05 (3e-05) | 2e-05 (3e-05) | never (never) | never (never) | 0 / 0 of 8 |
+| coffee-push-v3 | expert | 1e-07 (2e-07) | 2e-05 (4e-05) | 2e-03 (5e-03) | 2e-03 (5e-03) | 2e-03 (3e-02) | never (435) | never (462) | 8 / 8 of 8 |
+| coffee-push-v3 | random | 1e-07 (2e-07) | 2e-05 (3e-05) | 2e-05 (4e-05) | 2e-05 (3e-05) | 2e-05 (3e-05) | never (never) | never (never) | 0 / 0 of 8 |
+| dial-turn-v3 | expert | 3e-08 (4e-08) | 3e-08 (4e-08) | 3e-08 (1e-07) | 4e-06 (2e-04) | 1e-05 (2e-04) | never (never) | never (never) | 8 / 8 of 8 |
 | dial-turn-v3 | random | 3e-08 (4e-08) | 3e-08 (4e-08) | 3e-08 (4e-08) | 3e-08 (4e-08) | 3e-08 (4e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| disassemble-v3 | expert | 2e-08 (9e-08) | 2e-08 (3e-08) | 3e-08 (1e-06) | 7e-04 (1e-03) | 6e-04 (1e-03) | never (never) | never (never) | 7 / 7 of 8 |
-| disassemble-v3 | random | 2e-08 (9e-08) | 2e-08 (3e-08) | 3e-08 (4e-08) | 3e-08 (4e-08) | 3e-08 (4e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| door-close-v3 | expert | 3e-07 (4e-07) | 3e-06 (4e-06) | 2e-06 (1e-03) | 5e-06 (4e-04) | 3e-05 (4e-04) | never (47) | never (never) | 8 / 8 of 8 |
-| door-close-v3 | random | 3e-07 (4e-07) | 3e-06 (4e-06) | 5e-06 (7e-06) | 5e-06 (7e-06) | 5e-06 (7e-06) | never (never) | never (never) | 0 / 0 of 8 |
-| door-lock-v3 | expert | 6e-08 (8e-08) | 6e-08 (8e-08) | 6e-08 (8e-08) | 4e-07 (5e-07) | 1e-03 (2e-02) | 454 (311) | never (454) | 8 / 8 of 8 |
-| door-lock-v3 | random | 6e-08 (8e-08) | 6e-08 (8e-08) | 6e-08 (9e-05) | 7e-08 (6e-07) | 3e-07 (9e-04) | never (377) | never (never) | 0 / 0 of 8 |
-| door-open-v3 | expert | 3e-08 (3e-08) | 3e-08 (3e-08) | 6e-05 (3e-03) | 3e-05 (7e-05) | 4e-05 (2e-04) | never (27) | never (never) | 8 / 8 of 8 |
+| disassemble-v3 | expert | 2e-08 (3e-08) | 2e-08 (1e-07) | 4e-08 (5e-06) | 7e-07 (4e-04) | 6e-06 (4e-04) | never (never) | never (never) | 6 / 6 of 8 |
+| disassemble-v3 | random | 2e-08 (3e-08) | 2e-08 (1e-07) | 3e-08 (1e-07) | 4e-08 (1e-07) | 4e-08 (1e-07) | never (never) | never (never) | 0 / 0 of 8 |
+| door-close-v3 | expert | 3e-07 (4e-07) | 4e-06 (4e-06) | 1e-06 (1e-05) | 1e-06 (6e-05) | 1e-04 (3e-04) | 347 (166) | never (never) | 8 / 8 of 8 |
+| door-close-v3 | random | 3e-07 (4e-07) | 4e-06 (4e-06) | 6e-06 (7e-06) | 6e-06 (7e-06) | 6e-06 (7e-06) | never (never) | never (never) | 0 / 0 of 8 |
+| door-lock-v3 | expert | 6e-08 (8e-08) | 6e-08 (8e-08) | 6e-08 (8e-08) | 4e-07 (5e-07) | 3e-02 (2e-01) | 336 (330) | 438 (422) | 8 / 8 of 8 |
+| door-lock-v3 | random | 6e-08 (8e-08) | 6e-08 (8e-08) | 6e-08 (7e-06) | 7e-08 (1e-07) | 1e-07 (8e-05) | never (never) | never (never) | 0 / 0 of 8 |
+| door-open-v3 | expert | 3e-08 (3e-08) | 3e-08 (3e-08) | 7e-06 (5e-05) | 5e-07 (2e-05) | 6e-07 (2e-06) | never (never) | never (never) | 8 / 8 of 8 |
 | door-open-v3 | random | 3e-08 (3e-08) | 3e-08 (3e-08) | 3e-08 (3e-08) | 3e-08 (3e-08) | 3e-08 (3e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| door-unlock-v3 | expert | 6e-08 (8e-08) | 6e-08 (8e-08) | 3e-04 (7e-04) | 2e-06 (2e-05) | 6e-04 (3e-02) | 180 (52) | 420 (351) | 8 / 8 of 8 |
-| door-unlock-v3 | random | 6e-08 (8e-08) | 6e-08 (8e-08) | 6e-08 (8e-08) | 2e-07 (5e-07) | 2e-07 (5e-06) | never (375) | never (never) | 0 / 0 of 8 |
-| drawer-close-v3 | expert | 5e-08 (7e-08) | 6e-08 (2e-07) | 6e-08 (4e-07) | 3e-08 (5e-08) | 3e-08 (5e-08) | never (never) | never (never) | 8 / 8 of 8 |
-| drawer-close-v3 | random | 6e-08 (8e-08) | 1e-07 (3e-07) | 5e-07 (9e-04) | 5e-07 (9e-04) | 6e-06 (2e-03) | never (114) | never (223) | 1 / 1 of 8 |
-| drawer-open-v3 | expert | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 7e-08 (4e-07) | 5e-08 (9e-08) | never (never) | never (never) | 8 / 8 of 8 |
+| door-unlock-v3 | expert | 6e-08 (8e-08) | 6e-08 (8e-08) | 2e-07 (9e-04) | 7e-08 (5e-05) | 2e-05 (6e-05) | never (51) | never (never) | 8 / 8 of 8 |
+| door-unlock-v3 | random | 6e-08 (8e-08) | 6e-08 (8e-08) | 7e-08 (5e-05) | 2e-07 (5e-05) | 2e-07 (4e-06) | never (357) | never (never) | 0 / 0 of 8 |
+| drawer-close-v3 | expert | 3e-08 (7e-08) | 7e-08 (2e-07) | 8e-08 (3e-07) | 3e-08 (6e-08) | 2e-08 (4e-08) | never (never) | never (never) | 8 / 8 of 8 |
+| drawer-close-v3 | random | 3e-08 (9e-08) | 1e-07 (2e-07) | 2e-07 (6e-07) | 3e-07 (1e-06) | 8e-07 (1e-02) | never (389) | never (442) | 2 / 2 of 8 |
+| drawer-open-v3 | expert | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 7e-08 (6e-07) | 2e-08 (5e-08) | never (never) | never (never) | 8 / 8 of 8 |
 | drawer-open-v3 | random | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| faucet-close-v3 | expert | 2e-08 (4e-08) | 2e-08 (4e-08) | 4e-08 (8e-08) | 3e-08 (6e-08) | 7e-06 (7e-03) | 410 (151) | never (305) | 8 / 8 of 8 |
+| faucet-close-v3 | expert | 2e-08 (4e-08) | 2e-08 (4e-08) | 2e-08 (1e-07) | 3e-08 (7e-08) | 9e-06 (2e-03) | 417 (151) | never (410) | 8 / 8 of 8 |
 | faucet-close-v3 | random | 2e-08 (4e-08) | 2e-08 (4e-08) | 2e-08 (4e-08) | 2e-08 (4e-08) | 2e-08 (4e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| faucet-open-v3 | expert | 2e-08 (4e-08) | 2e-08 (4e-08) | 1e-07 (2e-07) | 3e-08 (3e-07) | 4e-03 (1e-01) | 440 (219) | never (347) | 8 / 8 of 8 |
+| faucet-open-v3 | expert | 2e-08 (4e-08) | 2e-08 (4e-08) | 5e-08 (1e-07) | 2e-08 (2e-07) | 2e-03 (3e-01) | never (219) | never (347) | 8 / 8 of 8 |
 | faucet-open-v3 | random | 2e-08 (4e-08) | 2e-08 (4e-08) | 2e-08 (4e-08) | 2e-08 (4e-08) | 2e-08 (4e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| hammer-v3 | expert | 8e-08 (8e-08) | 4e-07 (5e-07) | 7e-06 (3e-05) | 3e-04 (1e-03) | 1e-03 (3e-03) | never (never) | never (never) | 8 / 8 of 8 |
-| hammer-v3 | random | 8e-08 (8e-08) | 4e-07 (5e-07) | 4e-07 (4e-07) | 3e-07 (4e-07) | 9e-07 (8e-02) | never (125) | never (207) | 0 / 0 of 8 |
-| hand-insert-v3 | expert | 2e-08 (3e-08) | 2e-08 (2e-04) | 2e-07 (5e-05) | 4e-06 (2e-05) | 2e-06 (3e-05) | never (never) | never (never) | 8 / 8 of 8 |
-| hand-insert-v3 | random | 2e-08 (3e-08) | 2e-08 (2e-04) | 3e-08 (2e-05) | 3e-08 (2e-05) | 3e-08 (3e-04) | never (never) | never (never) | 0 / 0 of 8 |
-| handle-press-side-v3 | expert | 2e-08 (4e-08) | 3e-08 (2e-06) | 1e-04 (1e-03) | 1e-04 (8e-04) | 4e-05 (1e-04) | never (41) | never (never) | 8 / 8 of 8 |
-| handle-press-side-v3 | random | 2e-08 (4e-08) | 2e-08 (4e-08) | 4e-08 (3e-04) | 4e-08 (3e-04) | 1e-07 (5e-05) | never (130) | never (never) | 1 / 1 of 8 |
-| handle-press-v3 | expert | 3e-08 (3e-06) | 2e-05 (1e-04) | 8e-07 (1e-04) | 3e-07 (3e-05) | 6e-08 (1e-07) | never (never) | never (never) | 8 / 8 of 8 |
-| handle-press-v3 | random | 3e-08 (3e-06) | 1e-06 (7e-05) | 2e-05 (2e-03) | 3e-05 (2e-03) | 1e-04 (2e-03) | never (19) | never (never) | 0 / 0 of 8 |
-| handle-pull-side-v3 | expert | 1e-08 (4e-08) | 2e-08 (4e-08) | 8e-08 (8e-07) | 1e-06 (3e-06) | 3e-06 (2e-05) | never (never) | never (never) | 8 / 8 of 8 |
-| handle-pull-side-v3 | random | 1e-08 (4e-08) | 2e-08 (4e-08) | 1e-08 (4e-08) | 1e-08 (4e-08) | 5e-07 (4e-04) | never (never) | never (never) | 0 / 0 of 8 |
-| handle-pull-v3 | expert | 1e-08 (4e-08) | 3e-08 (4e-08) | 1e-05 (5e-05) | 4e-06 (5e-05) | 3e-05 (1e-04) | never (never) | never (never) | 8 / 8 of 8 |
-| handle-pull-v3 | random | 1e-08 (4e-08) | 3e-08 (4e-08) | 2e-08 (4e-08) | 1e-08 (4e-08) | 5e-07 (2e-04) | never (never) | never (never) | 0 / 0 of 8 |
-| lever-pull-v3 | expert | 9e-08 (1e-07) | 4e-08 (7e-08) | 2e-06 (7e-06) | 3e-07 (6e-06) | 8e-05 (6e-03) | 343 (161) | never (272) | 8 / 8 of 8 |
-| lever-pull-v3 | random | 9e-08 (1e-07) | 4e-08 (7e-08) | 8e-08 (1e-07) | 7e-08 (7e-08) | 9e-08 (1e-07) | never (never) | never (never) | 0 / 0 of 8 |
-| peg-insert-side-v3 | expert | 1e-08 (2e-08) | 1e-08 (2e-08) | 2e-08 (2e-07) | 8e-06 (2e-04) | 3e-04 (1e-03) | never (87) | never (never) | 8 / 8 of 8 |
-| peg-insert-side-v3 | random | 1e-08 (2e-08) | 1e-08 (2e-08) | 1e-08 (2e-08) | 2e-08 (2e-08) | 3e-07 (4e-06) | never (never) | never (never) | 0 / 0 of 8 |
-| peg-unplug-side-v3 | expert | 1e-05 (3e-05) | 1e-06 (1e-05) | 2e-04 (5e-04) | 1e-03 (2e-02) | 2e-03 (5e-02) | never (76) | never (119) | 8 / 8 of 8 |
-| peg-unplug-side-v3 | random | 1e-05 (3e-05) | 1e-06 (4e-06) | 2e-05 (2e-05) | 3e-05 (6e-05) | 2e-04 (3e-04) | never (never) | never (never) | 0 / 0 of 8 |
-| pick-out-of-hole-v3 | expert | 1e-07 (1e-07) | 1e-07 (1e-07) | 1e-07 (1e-07) | 4e-05 (1e-04) | 1e-04 (6e-04) | never (never) | never (never) | 8 / 8 of 8 |
-| pick-out-of-hole-v3 | random | 1e-07 (1e-07) | 1e-07 (1e-07) | 1e-07 (1e-07) | 1e-07 (1e-07) | 1e-07 (1e-07) | never (never) | never (never) | 0 / 0 of 8 |
-| pick-place-v3 | expert | 1e-06 (5e-06) | 2e-06 (6e-06) | 3e-04 (8e-04) | 3e-04 (7e-04) | 4e-04 (1e-03) | never (never) | never (never) | 8 / 8 of 8 |
-| pick-place-v3 | random | 1e-06 (5e-06) | 1e-06 (6e-06) | 1e-06 (6e-06) | 1e-06 (4e-06) | 7e-06 (2e-01) | never (174) | never (227) | 0 / 0 of 8 |
-| pick-place-wall-v3 | expert | 5e-08 (2e-06) | 1e-07 (1e-06) | 3e-04 (1e-03) | 2e-04 (8e-04) | 1e-03 (2e-03) | never (315) | never (never) | 8 / 8 of 8 |
-| pick-place-wall-v3 | random | 5e-08 (2e-06) | 1e-07 (1e-06) | 2e-06 (1e-05) | 4e-06 (8e-06) | 8e-06 (8e-01) | never (178) | never (307) | 0 / 0 of 8 |
-| plate-slide-back-side-v3 | expert | 2e-08 (2e-08) | 2e-08 (2e-08) | 4e-07 (5e-07) | 2e-07 (5e-07) | 1e-07 (3e-05) | never (227) | never (never) | 8 / 8 of 8 |
+| hammer-v3 | expert | 5e-08 (5e-08) | 5e-07 (5e-07) | 9e-07 (3e-03) | 1e-04 (8e-03) | 3e-04 (4e-03) | never (61) | never (never) | 8 / 8 of 8 |
+| hammer-v3 | random | 5e-08 (5e-08) | 5e-07 (5e-07) | 4e-07 (2e-05) | 4e-07 (2e-04) | 5e-06 (7e-03) | never (174) | never (401) | 0 / 0 of 8 |
+| hand-insert-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 4e-05 (3e-04) | 1e-04 (4e-04) | 1e-04 (4e-04) | never (never) | never (never) | 8 / 8 of 8 |
+| hand-insert-v3 | random | 2e-08 (3e-08) | 2e-08 (3e-08) | 9e-08 (8e-06) | 1e-07 (8e-06) | 1e-07 (5e-04) | never (never) | never (never) | 0 / 0 of 8 |
+| handle-press-side-v3 | expert | 3e-08 (8e-08) | 3e-08 (9e-08) | 2e-07 (8e-06) | 2e-07 (2e-06) | 2e-07 (3e-07) | never (never) | never (never) | 8 / 8 of 8 |
+| handle-press-side-v3 | random | 2e-08 (4e-08) | 2e-08 (4e-08) | 4e-08 (5e-06) | 4e-08 (5e-06) | 1e-07 (6e-06) | never (never) | never (never) | 1 / 1 of 8 |
+| handle-press-v3 | expert | 3e-08 (8e-07) | 1e-07 (1e-05) | 3e-07 (1e-06) | 1e-07 (4e-05) | 1e-07 (2e-07) | never (116) | never (never) | 8 / 8 of 8 |
+| handle-press-v3 | random | 3e-08 (1e-06) | 5e-07 (4e-05) | 1e-06 (1e-04) | 1e-06 (1e-04) | 7e-06 (3e-04) | never (never) | never (never) | 0 / 0 of 8 |
+| handle-pull-side-v3 | expert | 1e-08 (4e-08) | 2e-08 (4e-08) | 7e-07 (2e-06) | 1e-06 (2e-06) | 3e-06 (1e-05) | never (never) | never (never) | 8 / 8 of 8 |
+| handle-pull-side-v3 | random | 1e-08 (4e-08) | 2e-08 (4e-08) | 1e-08 (4e-08) | 1e-08 (4e-08) | 5e-07 (1e-06) | never (never) | never (never) | 0 / 0 of 8 |
+| handle-pull-v3 | expert | 1e-08 (4e-08) | 3e-08 (4e-08) | 6e-07 (3e-06) | 2e-06 (5e-06) | 2e-06 (7e-06) | never (never) | never (never) | 8 / 8 of 8 |
+| handle-pull-v3 | random | 1e-08 (4e-08) | 3e-08 (4e-08) | 2e-08 (4e-08) | 1e-08 (4e-08) | 5e-07 (3e-06) | never (never) | never (never) | 0 / 0 of 8 |
+| lever-pull-v3 | expert | 9e-08 (1e-07) | 6e-08 (7e-08) | 1e-06 (4e-06) | 4e-07 (4e-06) | 5e-05 (5e-04) | never (224) | never (350) | 8 / 8 of 8 |
+| lever-pull-v3 | random | 9e-08 (1e-07) | 6e-08 (7e-08) | 9e-08 (1e-07) | 3e-08 (3e-08) | 1e-07 (1e-07) | never (never) | never (never) | 0 / 0 of 8 |
+| peg-insert-side-v3 | expert | 1e-08 (2e-08) | 6e-06 (6e-06) | 6e-06 (2e-05) | 7e-06 (3e-05) | 5e-05 (1e-04) | never (159) | never (never) | 8 / 8 of 8 |
+| peg-insert-side-v3 | random | 1e-08 (2e-08) | 6e-06 (6e-06) | 6e-06 (6e-06) | 6e-06 (6e-06) | 6e-06 (6e-05) | never (never) | never (never) | 0 / 0 of 8 |
+| peg-unplug-side-v3 | expert | 7e-08 (7e-06) | 9e-07 (2e-05) | 3e-04 (3e-03) | 1e-03 (9e-02) | 1e-03 (8e-02) | never (61) | never (91) | 8 / 8 of 8 |
+| peg-unplug-side-v3 | random | 7e-08 (7e-06) | 9e-07 (2e-05) | 2e-05 (5e-05) | 4e-05 (5e-05) | 1e-04 (1e-03) | never (never) | never (never) | 0 / 0 of 8 |
+| pick-out-of-hole-v3 | expert | 1e-04 (1e-04) | 1e-06 (1e-06) | 5e-08 (5e-08) | 2e-05 (4e-05) | 4e-05 (1e-04) | never (never) | never (never) | 8 / 8 of 8 |
+| pick-out-of-hole-v3 | random | 1e-04 (1e-04) | 1e-06 (1e-06) | 5e-08 (5e-08) | 7e-08 (7e-08) | 6e-08 (6e-08) | never (never) | never (never) | 0 / 0 of 8 |
+| pick-place-v3 | expert | 1e-05 (5e-04) | 5e-05 (7e-05) | 6e-05 (1e-04) | 6e-05 (1e-04) | 6e-05 (1e-04) | never (never) | never (never) | 8 / 8 of 8 |
+| pick-place-v3 | random | 1e-05 (5e-04) | 5e-05 (7e-05) | 4e-05 (8e-05) | 6e-05 (9e-05) | 6e-05 (1e-01) | never (143) | never (never) | 0 / 0 of 8 |
+| pick-place-wall-v3 | expert | 3e-05 (4e-05) | 5e-05 (5e-05) | 6e-05 (2e-04) | 6e-05 (2e-04) | 7e-05 (5e-04) | never (never) | never (never) | 8 / 8 of 8 |
+| pick-place-wall-v3 | random | 3e-05 (4e-05) | 5e-05 (6e-05) | 6e-05 (7e-05) | 5e-05 (8e-05) | 6e-05 (2e+00) | never (177) | never (259) | 0 / 0 of 8 |
+| plate-slide-back-side-v3 | expert | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-07 (2e-07) | 3e-07 (4e-07) | 2e-07 (2e-07) | never (never) | never (never) | 8 / 8 of 8 |
 | plate-slide-back-side-v3 | random | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-07) | never (never) | never (never) | 0 / 0 of 8 |
-| plate-slide-back-v3 | expert | 3e-10 (3e-10) | 3e-10 (3e-10) | 3e-07 (4e-07) | 6e-07 (7e-07) | 2e-06 (4e-06) | never (never) | never (never) | 8 / 8 of 8 |
-| plate-slide-back-v3 | random | 3e-10 (3e-10) | 3e-10 (3e-10) | 3e-10 (3e-10) | 3e-10 (3e-10) | 3e-10 (9e-07) | never (never) | never (never) | 0 / 0 of 8 |
-| plate-slide-side-v3 | expert | 2e-08 (2e-08) | 2e-08 (2e-08) | 1e-06 (2e-04) | 4e-06 (8e-05) | 2e-06 (7e-06) | never (never) | never (never) | 8 / 8 of 8 |
-| plate-slide-side-v3 | random | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (3e-07) | never (never) | never (never) | 0 / 0 of 8 |
-| plate-slide-v3 | expert | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-07 (4e-07) | 3e-07 (4e-07) | 3e-07 (5e-07) | never (never) | never (never) | 8 / 8 of 8 |
-| plate-slide-v3 | random | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-06) | never (never) | never (never) | 0 / 0 of 8 |
-| push-back-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-07 (7e-07) | 4e-06 (4e-01) | never (311) | never (314) | 8 / 7 of 8 |
+| plate-slide-back-v3 | expert | 3e-10 (3e-10) | 3e-10 (3e-10) | 2e-07 (2e-07) | 5e-07 (6e-07) | 8e-07 (8e-07) | never (never) | never (never) | 8 / 8 of 8 |
+| plate-slide-back-v3 | random | 3e-10 (3e-10) | 3e-10 (3e-10) | 3e-10 (3e-10) | 3e-10 (3e-10) | 3e-10 (7e-07) | never (never) | never (never) | 0 / 0 of 8 |
+| plate-slide-side-v3 | expert | 2e-08 (2e-08) | 2e-08 (2e-08) | 1e-06 (1e-06) | 1e-06 (1e-06) | 7e-07 (1e-06) | never (never) | never (never) | 8 / 8 of 8 |
+| plate-slide-side-v3 | random | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (7e-07) | never (never) | never (never) | 0 / 0 of 8 |
+| plate-slide-v3 | expert | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-07 (5e-07) | 4e-07 (6e-07) | 4e-07 (6e-07) | never (never) | never (never) | 8 / 8 of 8 |
+| plate-slide-v3 | random | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (2e-08) | 2e-08 (7e-07) | never (never) | never (never) | 0 / 0 of 8 |
+| push-back-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-06 (4e-06) | 7e-06 (3e-03) | never (355) | never (never) | 8 / 8 of 8 |
 | push-back-v3 | random | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| push-v3 | expert | 6e-08 (1e-06) | 2e-07 (4e-06) | 4e-04 (5e-03) | 3e-04 (5e-03) | 8e-04 (5e-03) | never (46) | never (never) | 8 / 8 of 8 |
-| push-v3 | random | 6e-08 (1e-06) | 2e-07 (5e-06) | 2e-06 (7e-06) | 2e-06 (5e-06) | 8e-06 (3e-01) | never (152) | never (230) | 0 / 0 of 8 |
-| push-wall-v3 | expert | 5e-08 (4e-07) | 4e-07 (2e-05) | 1e-03 (6e-03) | 1e-03 (4e-03) | 1e-03 (3e-03) | never (39) | never (never) | 8 / 8 of 8 |
-| push-wall-v3 | random | 6e-08 (4e-07) | 7e-07 (2e-05) | 3e-06 (6e-06) | 3e-06 (7e-06) | 1e-05 (9e-01) | never (182) | never (213) | 0 / 0 of 8 |
-| reach-v3 | expert | 1e-06 (5e-06) | 2e-06 (6e-06) | 2e-06 (4e-06) | 2e-06 (4e-06) | 7e-06 (2e-05) | never (never) | never (never) | 8 / 8 of 8 |
-| reach-v3 | random | 1e-06 (5e-06) | 1e-06 (6e-06) | 1e-06 (6e-06) | 2e-06 (7e-06) | 7e-06 (1e+00) | never (146) | never (189) | 0 / 0 of 8 |
-| reach-wall-v3 | expert | 1e-06 (1e-04) | 2e-06 (6e-06) | 1e-06 (1e-05) | 4e-06 (5e-06) | 5e-06 (2e-05) | never (never) | never (never) | 8 / 8 of 8 |
-| reach-wall-v3 | random | 1e-06 (1e-04) | 2e-06 (1e-05) | 2e-06 (9e-06) | 4e-06 (5e-06) | 6e-06 (3e-01) | never (271) | never (409) | 0 / 0 of 8 |
-| shelf-place-v3 | expert | 1e-08 (3e-08) | 1e-08 (3e-08) | 3e-07 (5e-07) | 6e-07 (2e-06) | 6e-05 (9e-02) | 168 (124) | never (200) | 8 / 8 of 8 |
-| shelf-place-v3 | random | 1e-08 (3e-08) | 1e-08 (3e-08) | 1e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (2e-06) | never (never) | never (never) | 0 / 0 of 8 |
-| soccer-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-05 (9e-05) | 5e-05 (1e-02) | 9e-05 (2e+00) | never (109) | never (156) | 7 / 7 of 8 |
-| soccer-v3 | random | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (5e-04) | never (never) | never (never) | 0 / 0 of 8 |
-| stick-pull-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 3e-07 (4e-06) | 8e-04 (1e-03) | 5e-03 (1e-01) | 142 (82) | never (88) | 7 / 8 of 8 |
-| stick-pull-v3 | random | 2e-08 (3e-08) | 2e-08 (3e-08) | 3e-08 (3e-08) | 6e-08 (3e-04) | 3e-07 (1e+00) | never (197) | never (never) | 0 / 0 of 8 |
-| stick-push-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 3e-07 (6e-07) | 3e-05 (3e-04) | 4e-05 (1e-04) | never (never) | never (never) | 8 / 8 of 8 |
-| stick-push-v3 | random | 2e-08 (3e-08) | 2e-08 (3e-08) | 3e-08 (3e-08) | 6e-08 (2e-06) | 3e-07 (7e-01) | never (182) | never (211) | 1 / 1 of 8 |
-| sweep-into-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 7e-07 (4e-04) | 1e-05 (4e-03) | 8e-06 (4e-03) | never (54) | never (never) | 6 / 6 of 8 |
-| sweep-into-v3 | random | 2e-08 (3e-08) | 2e-08 (3e-08) | 3e-08 (3e-08) | 3e-08 (3e-08) | 3e-08 (2e-03) | never (233) | never (never) | 0 / 0 of 8 |
-| sweep-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-07 (3e-07) | 5e-06 (4e-05) | 1e-05 (4e-05) | never (never) | never (never) | 8 / 8 of 8 |
-| sweep-v3 | random | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| window-close-v3 | expert | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-08 (5e-08) | 6e-08 (4e-05) | never (239) | never (never) | 8 / 8 of 8 |
+| push-v3 | expert | 7e-06 (2e-05) | 5e-05 (8e-05) | 1e-03 (4e-03) | 5e-04 (4e-03) | 5e-04 (4e-01) | never (134) | never (175) | 8 / 8 of 8 |
+| push-v3 | random | 7e-06 (2e-05) | 5e-05 (8e-05) | 5e-05 (8e-05) | 5e-05 (7e-05) | 6e-05 (9e-01) | never (174) | never (193) | 0 / 0 of 8 |
+| push-wall-v3 | expert | 1e-05 (2e-05) | 4e-05 (8e-05) | 1e-03 (9e-03) | 1e-03 (8e-03) | 1e-03 (8e-03) | never (43) | never (never) | 8 / 8 of 8 |
+| push-wall-v3 | random | 1e-05 (2e-05) | 4e-05 (8e-05) | 6e-05 (7e-05) | 5e-05 (8e-05) | 6e-05 (5e-02) | never (180) | never (329) | 0 / 0 of 8 |
+| reach-v3 | expert | 1e-05 (5e-04) | 5e-05 (7e-05) | 4e-05 (8e-05) | 5e-05 (7e-05) | 5e-05 (6e-05) | never (never) | never (never) | 8 / 8 of 8 |
+| reach-v3 | random | 1e-05 (5e-04) | 5e-05 (7e-05) | 4e-05 (8e-05) | 6e-05 (9e-05) | 5e-05 (4e-01) | never (143) | never (217) | 0 / 0 of 8 |
+| reach-wall-v3 | expert | 9e-06 (6e-04) | 4e-05 (6e-05) | 4e-05 (6e-05) | 3e-05 (6e-05) | 2e-05 (4e-05) | never (never) | never (never) | 8 / 8 of 8 |
+| reach-wall-v3 | random | 5e-06 (6e-04) | 4e-05 (6e-05) | 4e-05 (5e-05) | 3e-05 (6e-05) | 3e-05 (4e-02) | never (308) | never (386) | 0 / 0 of 8 |
+| shelf-place-v3 | expert | 1e-08 (3e-08) | 5e-08 (5e-08) | 1e-06 (7e-06) | 7e-06 (5e-03) | 6e-05 (5e-03) | never (69) | never (82) | 7 / 7 of 8 |
+| shelf-place-v3 | random | 1e-08 (3e-08) | 5e-08 (5e-08) | 5e-08 (5e-08) | 5e-08 (2e-07) | 5e-08 (4e-03) | never (271) | never (never) | 0 / 0 of 8 |
+| soccer-v3 | expert | 2e-08 (3e-08) | 2e-08 (3e-08) | 3e-05 (1e-04) | 1e-04 (1e-02) | 8e-04 (2e+00) | never (109) | never (152) | 7 / 7 of 8 |
+| soccer-v3 | random | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (4e-03) | never (never) | never (never) | 0 / 0 of 8 |
+| stick-pull-v3 | expert | 1e-03 (1e-03) | 5e-05 (5e-05) | 2e-05 (1e-04) | 2e-04 (2e-03) | 2e-03 (1e-01) | never (88) | never (262) | 8 / 8 of 8 |
+| stick-pull-v3 | random | 1e-03 (1e-03) | 5e-05 (5e-05) | 7e-07 (7e-07) | 7e-07 (7e-06) | 3e-06 (1e-02) | never (214) | never (never) | 0 / 0 of 8 |
+| stick-push-v3 | expert | 1e-03 (1e-03) | 5e-05 (5e-05) | 9e-06 (3e-05) | 7e-05 (1e-04) | 6e-05 (2e-02) | never (456) | never (never) | 8 / 8 of 8 |
+| stick-push-v3 | random | 1e-03 (1e-03) | 5e-05 (5e-05) | 7e-07 (7e-07) | 7e-07 (1e-05) | 3e-06 (6e-01) | never (181) | never (189) | 0 / 0 of 8 |
+| sweep-into-v3 | expert | 2e-08 (3e-08) | 4e-08 (4e-08) | 1e-04 (1e-03) | 8e-05 (1e-02) | 9e-05 (1e-02) | never (49) | never (56) | 6 / 6 of 8 |
+| sweep-into-v3 | random | 2e-08 (3e-08) | 4e-08 (4e-08) | 4e-08 (8e-08) | 4e-08 (8e-08) | 4e-08 (3e-03) | never (216) | never (never) | 0 / 0 of 8 |
+| sweep-v3 | expert | 2e-08 (3e-08) | 2e-08 (8e-08) | 1e-06 (4e-06) | 3e-06 (1e-05) | 2e-06 (1e-05) | never (never) | never (never) | 8 / 8 of 8 |
+| sweep-v3 | random | 2e-08 (3e-08) | 2e-08 (8e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | 2e-08 (3e-08) | never (never) | never (never) | 0 / 0 of 8 |
+| window-close-v3 | expert | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-08 (5e-08) | 4e-08 (2e-07) | never (never) | never (never) | 8 / 8 of 8 |
 | window-close-v3 | random | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-08 (5e-08) | 3e-08 (5e-08) | never (never) | never (never) | 0 / 0 of 8 |
-| window-open-v3 | expert | 1e-08 (5e-08) | 1e-08 (5e-08) | 1e-08 (5e-08) | 2e-08 (5e-08) | 3e-08 (4e-07) | never (never) | never (never) | 8 / 8 of 8 |
+| window-open-v3 | expert | 1e-08 (5e-08) | 1e-08 (5e-08) | 1e-08 (5e-08) | 1e-08 (5e-08) | 2e-08 (5e-08) | never (never) | never (never) | 8 / 8 of 8 |
 | window-open-v3 | random | 1e-08 (5e-08) | 1e-08 (5e-08) | 1e-08 (5e-08) | 1e-08 (5e-08) | 1e-08 (5e-08) | never (never) | never (never) | 0 / 0 of 8 |
 
 </details>
 
 ## Contact pairs and contact room
 
-**Pairs.** `tools/contact_pairs.py`, `docs/data/contact-pairs-gpu-973aff4.jsonl`.
-Along Meta-World's expert (4 episodes a task, every 5th step: 400 states a
-task), each state's configuration is given to C MuJoCo (Meta-World's model)
-and to MuJoCo Warp (through metaworld-mjx), and the contacts are compared geom
-pair by geom pair. 502 pairs touch on either side. Across them (pair-states):
+**Pairs.** `tools/contact_pairs.py`,
+`docs/data/contact-pairs-gpu-9c522e7.jsonl`. Along Meta-World's expert (4
+episodes a task, every 5th step: 400 states a task), each state's configuration
+is given to C MuJoCo (Meta-World's model) and to MuJoCo Warp (through
+metaworld-mjx), and the contacts are compared geom pair by geom pair. 489 pairs
+touch on either side (502 on 3.10). Across them (pair-states):
 
-| | `72d5221` (earlier GPU run, before the multi-point and GJK fixes) | `973aff4` |
+| | `973aff4` (3.10) | `9c522e7` (4.1) |
 |---|---:|---:|
-| Pair-states touching in C / in Warp | 65,287 / 64,103 | 76,234 / 74,884 |
-| Touching in C only | 2,401 | 1,370 |
-| Touching in Warp only | 1,217 | 20 |
-| Largest gap in the deepest point's depth, m | 3.3e-2 | 8.7e-7 |
+| Pair-states touching in C / in Warp | 76,234 / 74,884 | 82,247 / 78,482 |
+| Touching in C only | 1,370 | 3,777 |
+| Touching in Warp only | 20 | 12 |
+| Largest gap in the deepest point's depth, m | 8.7e-7 | 5.2e-2 (3.5e-4 without the two pairs below) |
 
-Of the 1,370 states where only C has a contact, 1,302 are the button and
-its box in the three button-press tasks (button-press-v3,
-button-press-topdown-v3, button-press-topdown-wall-v3: box geoms 41 and 42
-against the button's cylinder, 170 to 264 of 400 states each, Warp 0).
-The cause is not found. Those tasks' returns are equivalent
-(-0.4%, +0.7%, -0.1%) and their success rates 256 of 256 on both sides. Of the remaining 68: sweep-into-v3's
-table and puck 51, peg-unplug-side-v3 11, basketball-v3 4, reach-wall-v3 1
-and button-press-wall-v3 1. Warp-only: button-press-wall-v3 18 (the same
-button pair, the other way round), peg-unplug-side-v3 1 and assembly-v3 1.
-The largest angle between the two sides' mean contact normals is 89.8
-degrees on one pair (button-press-wall-v3, the left claw and the button's
-geom 47); the next are 22.5, 19.7 and 16.0 degrees. On 45 of the 502
-pairs the mean point count differs by more than 0.1 (box-close-v3's lid
-and box: 2.0 in C, 4.0 in Warp).
+Of the 3,777 states where only C has a contact, 2,161 are the button and its box
+in the four button-press tasks (button-press-topdown-v3 511,
+button-press-topdown-wall-v3 523, button-press-v3 528, button-press-wall-v3 599:
+box geoms 41 and 42 against the button's cylinder, Warp 0); on 3.10 the three
+tasks without a wall had 1,302 such states and button-press-wall-v3 had 1.
+differences.md records C 4.1's button rubbing its housing at float64 rounding
+overlaps, which float32 cannot follow; that explanation was not re-checked here.
+Those tasks' returns are equivalent (button-press-v3 -0.7%, button-press-wall-v3
++1.8%, button-press-topdown-v3 +0.1%, button-press-topdown-wall-v3 -0.7%; 3.10:
+-0.4%, -0.8%, +0.7%, -0.1%) and their successes (Meta-World / port of 256) are
+button-press-v3 256/256, button-press-wall-v3 250/246, button-press-topdown-v3
+256/256, button-press-topdown-wall-v3 256/256. 1,600 are the plate-slide tasks'
+puck on the table (all 400 states in each of the four tasks): C 4.1 keeps the
+puck's four table contacts at distance 0 with no force, and the port excludes
+the pair on purpose (differences.md). The remaining 16: basketball-v3 4,
+coffee-pull-v3 2, peg-unplug-side-v3 4, pick-out-of-hole-v3 4,
+pick-place-wall-v3 1, push-v3 1. Warp-only (12): assembly-v3 1,
+peg-unplug-side-v3 3, stick-pull-v3 4, stick-push-v3 4. The two deepest gaps are
+on button-press-wall-v3, the left claw and the left pad against the button's
+geom 47 (4.9e-2 and 5.2e-2 m), touching on both sides in 332 and 318 of 400
+states; their mean contact normals are 90.0 degrees apart. The claw's pair was
+the 3.10 outlier too (89.8 degrees, 27 states). The cause is not found. Without
+them the largest depth gap is 3.5e-4 m (box-close-v3, top_link/geom42) and the
+largest normal angles are 7.5, 5.1 and 3.3 degrees (coffee-pull-v3,
+door-unlock-v3, door-close-v3). On 7 of the 489 pairs the mean point count
+differs by more than 0.1 (3.10: 45 of 502); the largest is peg-unplug-side-v3's
+plug/geom41 and plug_wall/geom48: 2.5 in C, 1.8 in Warp.
 
-**Room.** `tools/warp_room.py`, `docs/data/warp-room-gpu-973aff4.jsonl`. MuJoCo
-Warp gives all environments stepped at once one buffer of `naconmax`
-contact slots, and each environment `njmax` constraint rows; what does not fit
-is dropped, so the port raises instead (d7b8877). 8 worlds, the expert for 500
-steps, 50 tasks: the most contacts one world held is 61 (button-press-v3 and
-button-press-topdown-v3), then 52 (peg-insert-side-v3), 47 and 45; the most
-constraint rows 228 (button-press-topdown-v3); the most in one batch of 8
-443 contacts. `VectorEnv` sizes 96 slots a lane, 1.5 times the most a world
-held when it was measured (63 on the CPU).
+**Room.** `tools/warp_room.py`, `docs/data/warp-room-gpu-9c522e7.jsonl`. MuJoCo
+Warp gives all environments stepped at once one buffer of `naconmax` contact
+slots, and each environment `njmax` constraint rows; what does not fit is
+dropped, so the port raises instead (d7b8877). 8 worlds, the expert for 500
+steps, 50 tasks: the most contacts one world held is 53 (stick-pull-v3), then 52
+(button-press-v3), 51 and 50 (3.10: 61, 52, 47, 45); the most constraint rows
+215 (stick-pull-v3; 3.10: 228); the most in one batch of 8 409 (3.10: 443).
+`VectorEnv` sizes 96 slots a lane, 1.5 times the most a world held when it was
+measured (63 on the CPU).
 
 ## Stage by stage
 
-`tools/stage_diff.py`. From the same MuJoCo state, each side runs one
-physics step in stages (kinematics, collision, constraint, velocity,
-acceleration, solver, integration) and each stage's outputs are compared; a
-stage "departs" when a quantity is beyond a tolerance set from float32
-rounding (perturbation 9.5e-7, relative 1e-5, contact normals 1e-4). 
-"Isolated" runs each
-of Warp's stages from C's inputs, so a departure belongs to that stage.
-"Chained" runs Warp's own pipeline, so earlier departures carry forward. A
-state counts once per stage. A third comparison, same-model, gave the chained
-counts again. The sweeps: 50 tasks, 300 states each, CPU
-(`stage-diff-cpu-0937cce.jsonl`, before the weld patch;
-`stage-diff-cpu-0603b81.jsonl`, with it), and 11 tasks with past gaps, 300
-states each, on the GPU at `973aff4` (`stage-diff-gpu-973aff4.jsonl`).
+`tools/stage_diff.py`. From the same MuJoCo state, each side runs one physics
+step in stages (kinematics, collision, constraint, velocity, acceleration,
+solver, integration) and each stage's outputs are compared; a stage "departs"
+when a quantity is beyond a tolerance set from float32 rounding (perturbation
+9.5e-7, relative 1e-5, contact normals 1e-4). "Isolated" runs each of Warp's
+stages from C's inputs, so a departure belongs to that stage. "Chained" runs
+Warp's own pipeline, so earlier departures carry forward. A state counts once
+per stage. A third comparison, same-model, gave the chained counts again. The
+sweeps: 50 tasks, 300 states each, CPU (`stage-diff-cpu-0937cce.jsonl`, before
+the weld patch; `stage-diff-cpu-0603b81.jsonl`, with it; both on 3.10), and 11
+tasks with past gaps, 300 states each, on the GPU at `973aff4` on 3.10
+(`stage-diff-gpu-973aff4.jsonl`) and at `9c522e7` on 4.1
+(`stage-diff-gpu-9c522e7.jsonl`, with the two patches that remain on 4.1).
 
-| Stage, states departing | CPU 50 tasks, `0937cce` (15,000 states), isolated | CPU 50 tasks, `0603b81`, isolated | GPU 11 tasks, `973aff4` (3,300 states), isolated | GPU 11 tasks, chained |
-|---|---:|---:|---:|---:|
-| Kinematics | 600 | 600 | 0 | 0 |
-| Collision | 3,845 | 3,845 | 648 | 639 |
-| Constraint | 10,607 | 10,607 | 2,125 | 2,352 |
-| Velocity (the weld rows' reference acceleration) | 4,308 | 17 | 2 | 661 |
-| Acceleration | 0 | 0 | 0 | 13 |
-| Solver | 3 | 3 | 1 | 202 |
-| Integration | 1 | 1 | 0 | 513 |
+| Stage, states departing | CPU 50 tasks, `0937cce` (15,000 states), isolated | CPU 50 tasks, `0603b81`, isolated | GPU 11 tasks, `973aff4` (3.10; 3,300 states), isolated | GPU 11 tasks, `973aff4`, chained | GPU 11 tasks, `9c522e7` (4.1; 3,300 states), isolated | GPU 11 tasks, `9c522e7`, chained |
+|---|---:|---:|---:|---:|---:|---:|
+| Kinematics | 600 | 600 | 0 | 0 | 0 | 0 |
+| Collision | 3,845 | 3,845 | 648 | 639 | 143 | 150 |
+| Constraint | 10,607 | 10,607 | 2,125 | 2,352 | 2,117 | 2,189 |
+| Velocity (the weld rows' reference acceleration) | 4,308 | 17 | 2 | 661 | 1 | 341 |
+| Acceleration | 0 | 0 | 0 | 13 | 0 | 22 |
+| Solver | 3 | 3 | 1 | 202 | 1 | 25 |
+| Integration | 1 | 1 | 0 | 513 | 6 | 195 |
 
-- **Weld.** Before the patch, Warp's weld rows (the hand's mocap constraint)
-  departed from C's in 4,308 of 15,000 states, all 50 tasks; after it, 17
-  (hammer-v3 2 and soccer-v3 1 on a weld row's `efc.aref`, the largest gap
-  5.8e-4; stick-pull-v3 14 on a contact row's velocity). Chained, the solver stage departed in 2,130 states before and
-  1,097 after.
-- **Kinematics, 600 states**: basketball-v3 and sweep-v3 (all 300 states
-  of each), the goal site's `site_xpos`. These goal sites are compiled in their
+- **Weld.** On 3.10, before the patch, Warp's weld rows (the hand's mocap
+  constraint) departed from C's in 4,308 of 15,000 states, all 50 tasks; after
+  it, 17 (hammer-v3 2 and soccer-v3 1 on a weld row's `efc.aref`, the largest
+  gap 5.8e-4; stick-pull-v3 14 on a contact row's velocity). Chained, the solver
+  stage departed in 2,130 states before and 1,097 after. On 4.1 the patch is
+  deleted (Warp 4.1 gives C's weld rows): the velocity stage departs in 1
+  isolated (hammer-v3, an equality row's `efc.aref`), 341 chained (3.10: 661).
+- **Kinematics, 600 states**: basketball-v3 and sweep-v3 (all 300 states of
+  each), the goal site's `site_xpos`. These goal sites are compiled in their
   body's frame, and a2355fd keeps the compiled offset at reset as C does. The
   CPU sweeps ran before that commit; the GPU run did not include these tasks.
-- **Constraint, `efc.pos`**: 2,125 of the GPU's 3,300 states, and most of
-  the CPU's 10,607, depart on `efc.pos` of friction rows. The lead's notes from
-  the CPU sweep attribute this to bookkeeping (Warp writes the 1 mm gripper
-  margin into the row's position where C writes 0; `efc.aref` and `efc.D`
-  agree). It was not re-verified on the GPU rows, and it hides later stages in
-  the chained mode. **Not resolved here.**
-- **Collision** on the GPU: 648 states, by quantity contact count (409),
-  normal (171) and position (68); per-quantity counts are lower bounds.
-  Contact by contact, see the pairs section.
+- **Constraint, `efc.pos`**: 2,117 of the GPU's 3,300 states on 4.1 (2,125 on
+  3.10), and most of the CPU's 10,607, depart on `efc.pos` of friction rows. The
+  lead's notes from the CPU sweep attribute this to bookkeeping (Warp writes the
+  1 mm gripper margin into the row's position where C writes 0; `efc.aref` and
+  `efc.D` agree). On the 4.1 rows the worst `efc.pos` gap of every task with a
+  departure is 1.0e-3, the size of that margin, which fits the note; the rows
+  were not otherwise checked, and the departure hides later stages in the
+  chained mode. **Not resolved here.**
+- **Collision** on the GPU: 143 states on 4.1 (648 on 3.10), by quantity contact
+  count (44; 3.10 409), normal (25; 171) and position (74; 68); per-quantity
+  counts are lower bounds. Contact by contact, see the pairs section. Chained,
+  the integration stage departs in 195 states (513 on 3.10) and the solver in 25
+  (202).
 
 ## Model diff
 
-`tools/model_diff.py`, `docs/data/model-diff-973aff4.jsonl`. For each of the
-50 tasks, Meta-World's compiled model against the port's, field by field,
-loaded and after 3 resets (episode-start and derived values), 350 comparisons.
-**No undocumented difference**: the only differing fields are
+`tools/model_diff.py`, `docs/data/model-diff-9c522e7.jsonl`. For each of the 50
+tasks, Meta-World's compiled model against the port's, field by field, loaded
+and after 3 resets (episode-start and derived values), 350 comparisons. **One
+undocumented difference, on two tasks** (push-v3, push-wall-v3, in all 6 of
+their comparisons after a reset): the goal site's `site_pos` is 5.7e-6 m off
+(0.019968 m against 0.019973 m in height), over the 1e-6 bound (on 3.10 it was
+within it). The port's C calibration of the puck's resting height ran with
+native CCD off; fixed in 93593db (see "Open: the 5 failures" above).
+Every other differing field is documented:
 
 - `opt.iterations`, `opt.ls_iterations`: 6 and 6 against 50 and 50 on the
   default solver setting (`SawyerXYZConfig(solver_iterations=50,
   ls_iterations=50)` is Meta-World's);
-- `opt.disableflags`: the port sets native CCD off and islands off (see
-  differences.md);
+- `opt.disableflags`: the port sets native CCD off (and, on 3.10, islands off;
+  see differences.md); `opt.warn_overflow`: the port prints nothing at the
+  solver's iteration limit;
 - `body_pos` after reset (33 tasks): bodies the reset places; compared by the
   reset gap, below;
 - `site_pos` on 6 tasks (basketball-v3, door-lock-v3, door-unlock-v3,
   faucet-close-v3, faucet-open-v3, sweep-v3): the goal markers and same-frame
-  sites that nothing reads (differences.md, "Rendering only").
+  sites that nothing reads (differences.md, "Rendering only");
+- the excluded flush contact pair, the plate-slide puck and the table, on the 4
+  plate-slide tasks (the pair tables and the names they shift;
+  differences.md).
 
-676 fields were compared; the rest match, geom margins included. The
-largest reset gap of a model field is 6.6e-8.
+707 fields were compared (676 on 3.10; the exclusion adds fields); the rest
+match, geom margins included. The largest reset gap of a model field is 5.7e-6
+(the push goal site above); the largest elsewhere is 4.8e-8.
 
 ## Task code, traced
 
-`tools/task_trace.py`, `docs/data/task-trace-4f1ffd2.jsonl`. The physics is
+`tools/task_trace.py`, `docs/data/task-trace-4f1ffd2.jsonl`. Not rerun at
+`9c522e7`: the rows are from `4f1ffd2`, on C MuJoCo 3.10. The physics is
 the input boundary: C MuJoCo computes each state's kinematics, contacts and
 constraint forces, and both sides' task code (Meta-World's `evaluate_state`
 and observation, the port's `_get_obs` and `compute_reward`, in float64) reads
@@ -664,6 +746,12 @@ over the tasks is 0.013, and none of the port's draws is one Meta-World's
 rejection loop would redraw. (Before 5664c1d, 29 of 100,000 sweep-into-v3
 draws were refused by Meta-World.)
 
+At `9c522e7` the test that holds the port's reset draws to Meta-World's
+(`tests/test_task_trace.py`) fails on one value: peg-insert-side-v3's
+`peg_head_pos_init` is 1.01e-5 off, against a bound of 1e-5: C 4.1 slides the
+peg 1.01e-5 m in x as it lands during the hand settle, where C 3.10 and the port
+slide it 8e-9 m (see "Open: the 5 failures" above). **Open.**
+
 What this does not cover: a comparison that occurs on one side only. On 15
 tasks one side has a comparison, with a line the other never reaches in the
 probed states (for example `reward.py:64` on door-close-v3, which Meta-World's
@@ -674,15 +762,19 @@ and the goal space.
 
 ## Resets
 
+Only the one-step reset row (above) was measured on 4.1. The surveys after it
+(64 draws, the reset sequence, the door reset) ran on C 3.10 at earlier
+commits and were not repeated.
+
 **One reset, first observation.** The "Reset" row of the one-step table above:
-given Meta-World's reset vector, the first observation agrees to a median
-(over tasks) of 2.0e-7 on the GPU at `973aff4`, except disassemble-v3 (0.56,
-below). Over 64 draws (`docs/data/reset-gaps-efdd3d9-0e87353.jsonl`, CPU,
-before the weld fix), the largest gaps per task were 2.2e-4 for 41 tasks
-(the hand's settle, closed by the weld fix), handle-press-v3 and
-handle-pull-v3 6.8e-4, door-lock-v3 5.8e-4, door-unlock-v3 3.8e-4,
-box-close-v3 4.5e-3, disassemble-v3 0.92. The earlier claim that the first
-observation is within 1.8e-3 does not hold over 64 draws.
+given Meta-World's reset vector, the first observation agrees to a median (over
+tasks) of 1.9e-7 on the GPU at `9c522e7` (2.0e-7 on 3.10 at `973aff4`), except
+disassemble-v3 (6.7e-3; 0.56 on 3.10, below). Over 64 draws
+(`docs/data/reset-gaps-efdd3d9-0e87353.jsonl`, CPU, before the weld fix), the
+largest gaps per task were 2.2e-4 for 41 tasks (the hand's settle, closed by the
+weld fix), handle-press-v3 and handle-pull-v3 6.8e-4, door-lock-v3 5.8e-4,
+door-unlock-v3 3.8e-4, box-close-v3 4.5e-3, disassemble-v3 0.92. The earlier
+claim that the first observation is within 1.8e-3 does not hold over 64 draws.
 
 **Reset sequence.** `tools/reset_sequence.py` runs Meta-World's reset (a
 `reset_model`, `mj_resetData`, then a second `reset_model`) against a single
@@ -705,7 +797,9 @@ to 0.9 off in its quaternion, box-close-v3's lid up to
 64 by 9 to 50 rad/s). On disassemble-v3 the expert's success was 128 of 128
 before the second reset and 120 of 128 after (Meta-World 124 of 128), return
 standard deviation 445 to 1,013 (Meta-World 894), at 128 episodes. At 256
-episodes, 239 of 256 against Meta-World's 241 (`default` solver).
+episodes (`default` solver), 239 of 256 against Meta-World's 241 on 3.10 at
+`973aff4`; 241 of 256 against 241 on 4.1 at `9c522e7` (paired: 1 gained, 1 lost).
+The nut and the lid figures above are from 3.10.
 
 **Left open**: the arm is not settled at reset on every task (Meta-World's wrist
 moves up to 1.7 rad/s; before the weld fix the port's joints were 4.2e-3 rad
@@ -723,13 +817,15 @@ fell from 7.6e-3 to 1.3e-3 and `init_tcp`'s from 1.0e-2 to 1.4e-3 (16 draws).
 scene at once rather than per island (`mjDSBL_ISLAND`). Meta-World's expert on
 push-v3 in C MuJoCo, 64 episodes, with and without the flag: mean return 4434.2
 on both, 64 of 64 successes on both, median 59.5 steps on both, and 62 of 64
-episodes bit-identical. Run on a CPU Mac at commit `a2355fd`; push-v3 only.
+episodes bit-identical. Run on a CPU Mac at commit `a2355fd`, on C MuJoCo 3.10;
+push-v3 only, not repeated on 4.1.
 
 ## Meta-World's own spread between MuJoCo releases
 
 Meta-World 3.1.2 pins MuJoCo 3.3.0 on Python below 3.14 and allows any 3.x on
-3.14. We check against it on 3.10, the release the port's engine is. How far
-does Meta-World's own expert move between the two?
+3.14. We now check against it on 4.1, the release the port's engine is (3.10
+until `973aff4`). How far does Meta-World's own expert move between releases?
+First 3.3.0 against 3.10, not rerun on 4.1:
 `tools/mujoco_versions.py compare`, `docs/data/metaworld-mujoco330-c6c4414.jsonl`
 against `metaworld-mujoco310-c6c4414.jsonl`, bob CPU, 256 episodes, seed 0,
 the same goals episode for episode.
@@ -747,8 +843,25 @@ the same goals episode for episode.
   (coffee-push-v3 3186, stick-push-v3 1102, button-press-wall-v3 4214,
   hammer-v3 2385): Warp's single box-cylinder contact resembles C 3.3.0's.
 
+Then 3.10 against 4.1, the move this recheck made: the Meta-World side of
+`same-policy-gpu-973aff4.jsonl` against that of `same-policy-gpu-9c522e7.jsonl`
+(256 episodes, seed 0, the same goals, default rows).
+
+- Returns move by 10% or more on 6 tasks: stick-pull-v3 +27.2%, hammer-v3
+  -26.9%, coffee-push-v3 +26.7%, door-unlock-v3 +21.5%, button-press-wall-v3
+  +17.3%, button-press-v3 -13.2%; by 5 to 10% on 5 more: handle-press-side-v3
+  -8.0%, plate-slide-side-v3 +7.1%, box-close-v3 -6.4%, sweep-into-v3 -5.4%,
+  stick-push-v3 +5.1%. The port moved the same way on all 6 of the first group
+  (stick-pull-v3 +34.5%, hammer-v3 -26.5%, coffee-push-v3 +37.8%, door-unlock-v3
+  +18.8%, button-press-wall-v3 +20.4%, button-press-v3 -13.5%).
+- Success moves by 5 episodes of 256 or more on 5 tasks: hand-insert-v3 256 to
+  244, shelf-place-v3 256 to 228, box-close-v3 225 to 248, peg-insert-side-v3
+  252 to 247, peg-unplug-side-v3 253 to 248.
+- Median steps to success move by 5 or more on 4 tasks: coffee-pull-v3 86 to 80,
+  disassemble-v3 116 to 98, bin-picking-v3 118 to 123, box-close-v3 107 to 120.
+
 So on these tasks "Meta-World's return" depends on its MuJoCo release by tens
-of percent. We use 3.10 because it is the port's engine release and the one
+of percent. We use 4.1 because it is the port's engine release and the one
 on which the port can be identical up to float32. When you compare with
 Meta-World, state your MuJoCo version.
 
@@ -815,59 +928,74 @@ Meta-World, state your MuJoCo version.
 The comparison above runs each side from its own reset draws, so each mean
 return carries the spread between 256 reset vectors as well as any
 difference between the simulators. Two tools remove that spread, both at
-`5fc93d8` on bob, 256 episodes, `default` solver:
+`9c522e7` on bob (3.10: `5fc93d8`), 256 episodes, `default` solver:
 
-- `tools/same_policy.py --paired` (`docs/data/same-policy-paired-gpu-5fc93d8.jsonl`):
-  metaworld-mjx resets from Meta-World's own frozen reset vectors, episode
-  for episode, and each episode's return is differenced with Meta-World's.
-- `tools/fp_floor.py` (`docs/data/fp-floor-5fc93d8.jsonl`): Meta-World
-  against itself, on the same vectors, with its state after each reset
-  (joint positions and velocities, the mocap pose) rounded to float32. This
-  is the floor any float32 port starts from. It rounds only once per
-  episode, so for chaotic tasks it is a lower bound of what float32
-  arithmetic at every step does.
+- `tools/same_policy.py --paired`
+  (`docs/data/same-policy-paired-gpu-9c522e7.jsonl`): metaworld-mjx resets from
+  Meta-World's own frozen reset vectors, episode for episode, and each episode's
+  return is differenced with Meta-World's.
+- `tools/fp_floor.py` (`docs/data/fp-floor-9c522e7.jsonl`): Meta-World against
+  itself on C 4.1, on the same vectors, with its state after each reset (joint
+  positions and velocities, the mocap pose) rounded to float32. This is the
+  floor any float32 port starts from. It rounds only once per episode, so for
+  chaotic tasks it is a lower bound of what float32 arithmetic at every step
+  does.
 
-| | metaworld-mjx against Meta-World | Meta-World float32 reset against Meta-World |
-|---|---:|---:|
-| Success equivalent within ±5 points | 50 | 50 |
-| Episodes whose success differs, all tasks (of 12,800) | 27 | 0 |
-| Return equivalent within ±5% | 46 | 48 |
-| Return, no difference found | 2 (coffee-push, sweep-into) | 2 (coffee-push, stick-pull) |
-| Return, different | 2 (push-back, stick-pull) | 0 |
+| | metaworld-mjx against Meta-World, `5fc93d8` (3.10) | metaworld-mjx against Meta-World, `9c522e7` (4.1) | Meta-World float32 reset against Meta-World, 3.10 | Same, 4.1 |
+|---|---:|---:|---:|---:|
+| Success equivalent within ±5 points | 50 | 50 | 50 | 50 |
+| Episodes whose success differs, all tasks (of 12,800) | 27 | 24 | 0 | 2 |
+| Return equivalent within ±5% | 46 | 48 | 48 | 50 |
+| Return, no difference found | 2 (coffee-push, sweep-into) | 2 (push-back, sweep-into) | 2 (coffee-push, stick-pull) | 0 |
+| Return, different | 2 (push-back, stick-pull) | 0 | 0 | 0 |
+| Episodes whose return is within 1% of Meta-World's, all tasks (of 12,800) | 11,273 | 11,585 | 12,446 | 12,361 |
 
-Paired, the unpaired "different" verdicts change: push-back-v3 is +0.5% to
-+6.8% (it was -10.4% unpaired: most of that was the spread between reset
-vectors), stick-pull-v3 -13.6% to -0.6%, window-open-v3 -0.0% to +0.1%.
+On 4.1 the port is within ±5 points on success on all 50 tasks, and no task is
+"different" on returns. The two "no difference found" are sweep-into-v3 (-5.4%
+to +4.3%) and push-back-v3 (-6.9% to +1.4%). Paired, the unpaired verdicts
+change: window-open-v3 is -0.01% to +0.00% (unpaired -2.9% (-5.6% to -0.3%)),
+and stick-pull-v3, which was -13.6% to -0.6% on 3.10, is -0.5% to +2.4%. The
+float32 floor is now 2 episodes whose success differs (3.10: 0) and "equivalent"
+on returns on all 50 tasks.
 
-The episodes whose success differs: disassemble-v3 6 gained and 10 lost,
-box-close-v3 4 and 2, peg-unplug-side-v3 0 and 2, stick-pull-v3 1 and 1,
-basketball-v3 1 and 0.
+The episodes whose success differs, by task: disassemble-v3 1 gained and 1 lost,
+hand-insert-v3 1 gained and 0 lost, shelf-place-v3 0 gained and 4 lost,
+box-close-v3 2 gained and 4 lost, soccer-v3 1 gained and 0 lost,
+peg-unplug-side-v3 3 gained and 4 lost, stick-pull-v3 2 gained and 1 lost.
+(3.10: disassemble-v3 6 gained and 10 lost, box-close-v3 4 and 2,
+peg-unplug-side-v3 0 and 2, stick-pull-v3 1 and 1, basketball-v3 1 and 0.) The
+floor's two: peg-unplug-side-v3 1 gained and 1 lost.
 
 Most tasks are chaotic only in a few episodes: the median per-episode
-return gap is below 1e-3 on 38 tasks. Where it is not, the floor tells
+return gap is below 1e-3 on 44 tasks (3.10: 38). Where it is not, the floor tells
 chaos from a systematic difference:
 
-| Task | Median per-episode return gap, port | Episodes within 1% of Meta-World's return, port | Same, float32 floor |
+| Task | Median per-episode return gap, port, 4.1 (3.10) | Episodes within 1% of Meta-World's return, port, 4.1 (3.10) | Same, float32 floor, 4.1 (3.10) |
 |---|---:|---:|---:|
-| door-unlock-v3 | 4.8e-2 | 29 | 250 |
-| stick-pull-v3 | 3.0e-2 | 58 | 141 |
-| box-close-v3 | 1.0e-2 | 120 | 252 |
-| coffee-push-v3 | 6.6e-3 | 105 | 184 |
-| peg-unplug-side-v3 | 4.2e-3 | 166 | 184 |
-| button-press-v3 | 3.7e-3 | 227 | 239 |
-| button-press-wall-v3 | 3.6e-3 | 237 | 232 |
-| disassemble-v3 | 2.9e-3 | 169 | 256 |
+| button-press-wall-v3 | 5.7e-2 (3.6e-3) | 67 (237) | 173 (232) |
+| stick-pull-v3 | 1.4e-2 (3.0e-2) | 105 (58) | 140 (141) |
+| box-close-v3 | 1.2e-2 (1.0e-2) | 110 (120) | 252 (252) |
+| peg-unplug-side-v3 | 3.1e-3 (4.2e-3) | 167 (166) | 212 (184) |
+| sweep-into-v3 | 1.4e-3 (2.9e-5) | 162 (211) | 256 (256) |
+| button-press-v3 | 1.3e-3 (3.7e-3) | 256 (227) | 256 (239) |
+| coffee-push-v3 | 1.5e-4 (6.6e-3) | 181 (105) | 174 (184) |
+| door-unlock-v3 | 8.3e-5 (4.8e-2) | 254 (29) | 256 (250) |
+| disassemble-v3 | 3.0e-7 (2.9e-3) | 209 (169) | 255 (256) |
 
-stick-pull, coffee-push, peg-unplug-side and button-press-wall are chaotic
-in Meta-World itself: rounding the start to float32 already moves a third
-to half of their episodes by over 1%. door-unlock-v3 is not: nearly every
-episode differs by about 5% while its mean stays within 1 to 3%, a
-systematic difference (its one-step hand gap, 1.7e-3 m, is also the
-largest of the 50 tasks). Open, with box-close-v3 and disassemble-v3. The
-button-press tasks' gap is the button housing's contacts (contact pairs
-above).
+stick-pull, button-press-wall, coffee-push and peg-unplug-side are chaotic in
+Meta-World itself: rounding the start to float32 already moves 116, 83, 82 and
+44 of their 256 episodes by over 1%. On 3.10 door-unlock-v3 was the systematic
+case (29 of 256 within 1%); on 4.1 it is 254 of 256, and its return interval is
+-0.01% to +0.03%. Three tasks are well below their floor: box-close-v3 (110
+against 252), sweep-into-v3 (162 against 256) and button-press-wall-v3 (67
+against 173); stick-pull-v3 (105 against 140) and peg-unplug-side-v3 (167
+against 212) are somewhat below. For the button tasks, see the contact pairs
+above. **Open.**
 
 ## Run to run on a GPU
+
+Measured at `4181be3` on MuJoCo 3.10 and not repeated on 4.1, which has an
+opt-in deterministic mode (`SawyerXYZConfig.deterministic`, differences.md).
 
 `tools/repeat.py`, `docs/data/repeat-gpu-4181be3-{a,b,c}.jsonl`,
 `repeat-cpu-4181be3-{a,b}.jsonl`. The same fixed keys and random actions,
@@ -883,15 +1011,16 @@ digit: this is part of why 256 episodes and intervals are used above.
 
 ## Speed
 
-Timed on bob in windows the owner approved (labd plans
-`2026-12-15-mwmjx-speed-4`, `-5`, `-6`), at `973aff4`:
-metaworld-mjx alone on a locked NVIDIA L40S with 6 locked host cores,
-Meta-World 3.1.2 on locked CPU cores (an L3 group of 6 cores each, SMT
-siblings idle). Raw rows: `docs/data/speed-gpu-973aff4.jsonl`,
-`speed-cpu-973aff4.jsonl`, `patch-cost-gpu-973aff4.jsonl`,
-`train-cost-973aff4.jsonl` (`tools/speed.py`, `tools/train_cost.py`). Each
-rate is the median of 3 repeats of 1,000 steps after compiling and warming
-up, the expert's goals drawn as MT1's.
+Measured on MuJoCo 3.10 at `973aff4` (Meta-World on C 3.10, the port on Warp
+3.10 with five patches); to be re-timed on 4.1, where two patches remain and
+Meta-World's step cost may differ. Timed on bob in windows the owner approved
+(labd plans `2026-12-15-mwmjx-speed-4`, `-5`, `-6`), at `973aff4`: metaworld-mjx
+alone on a locked NVIDIA L40S with 6 locked host cores, Meta-World 3.1.2 on
+locked CPU cores (an L3 group of 6 cores each, SMT siblings idle). Raw rows:
+`docs/data/speed-gpu-973aff4.jsonl`, `speed-cpu-973aff4.jsonl`,
+`patch-cost-gpu-973aff4.jsonl`, `train-cost-973aff4.jsonl` (`tools/speed.py`,
+`tools/train_cost.py`). Each rate is the median of 3 repeats of 1,000 steps
+after compiling and warming up, the expert's goals drawn as MT1's.
 
 Environment steps per second (all envs together):
 
@@ -924,7 +1053,8 @@ without the GJK patch, 34,052 without the box-box patch, 35,090 without the
 margins patch, 50,748 without all four. The multi-point search (the
 contacts C MuJoCo finds and Warp did not) costs about a third of the rate
 there; the others cost nothing measurable. On bin-picking-v3 no patch costs
-anything measurable (53,278 to 53,997 steps/s).
+anything measurable (53,278 to 53,997 steps/s). On 4.1 two patches remain
+(`warp_flush`, `warp_cylinder_edge`); their cost is not measured.
 
 **SAC's training cost** (Ajax's SAC with its defaults, 1 env, seed 1, 2
 chunks of 50,000 steps, no evaluation; door-close-v3 and
@@ -943,6 +1073,9 @@ on both sides.
 - The MT and ML benchmarks' goals and task lists are checked (test suite); a
   learning comparison on them is not.
 - Long open-loop drift beyond 500 steps; more than 8 episodes of drift.
+- On 4.1: the speed section, the task trace, the reset surveys, the islands
+  check, the run-to-run check, and Meta-World's own change between 3.3.0 and
+  4.1 (only 3.10 to 4.1 is measured).
 
 ## Rerunning
 
@@ -961,6 +1094,6 @@ task). Two pitfalls when making a second Meta-World environment for
   environments import `packaging`, which neither package declares. Install
   `packaging` beside them.
 - `uv pip install` run inside this repository applies `pyproject.toml`'s
-  `override-dependencies` (`mujoco==3.10.*`) even into another venv, so a venv
-  meant for MuJoCo 3.3.0 gets 3.10. Build it outside the project with
+  `override-dependencies` (`mujoco==4.1.*`) even into another venv, so a venv
+  meant for MuJoCo 3.3.0 gets 4.1. Build it outside the project with
   `--no-config` and assert `mujoco.__version__`.
