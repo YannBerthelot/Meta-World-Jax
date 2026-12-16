@@ -113,19 +113,23 @@ the CPU, slowly.
   those contacts carry up to 66 N of normal force and as much friction
   (button-press-wall-v3, two episodes). C 3.10 found none. Float32 cannot
   place overlaps that small (its rounding near 0.8 m is 6e-8 m), and Warp
-  has none. button-press-wall-v3's expert return is 11.6% higher on the port;
-  the other three button tasks agree (checks.md).
+  has none. With the cylinder-edge patch the four button tasks' expert returns
+  agree (button-press-wall-v3 +1.8%, paired interval +0.1% to +3.4%, at
+  9c522e7; 11.6% higher before the patch), but the contacts still differ
+  (below).
 - **Static geometry moved at reset.** MuJoCo Warp places geoms of bodies
   welded to the world once, when its data is made; tasks that move such a body
   at reset (a peg, a shelf, a goal wall) would collide where it was.
   `StaticGeoms.refresh` recomputes the poses after each reset, at full float32
   precision (a GPU rounds to TF32 otherwise; below).
 - **Open: contacts that still differ.** Along Meta-World's expert (4 episodes
-  a task; contact pairs in checks.md), C has a contact where Warp has none in
-  1,370 pair-states, 1,302 of them between the button and its box in
-  button-press-v3, button-press-topdown-v3 and button-press-topdown-wall-v3
-  (no cause found; those tasks' returns agree). The deepest point's depth
-  agrees to 8.7e-7 m wherever both touch. Found when the patches were made and
+  a task; contact pairs in checks.md), on MuJoCo 4.1 at 9c522e7 C has a
+  contact where Warp has none in 3,777 pair-states: 1,600 are plate-slide's
+  puck on the table, excluded on purpose (above), and 2,161 the button
+  against its housing in the four button tasks (above; their returns agree).
+  Where both touch, the deepest point's depth agrees to 3.5e-4 m except two
+  pairs in button-press-wall-v3, the left pad and claw against the button
+  (up to 5.2e-2 m; not yet explained). Found when the patches were made and
   not remeasured: a margined box on a flat mesh puts about 6% of Warp's points
   on a neighbouring vertex (0.5 to 1.4 cm from C's); a margined pad on a box
   gave 6 points against C's 5 in 5 of 56 poses; a cube resting on the floor

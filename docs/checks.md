@@ -90,13 +90,19 @@ CPU run passes it either way, so CPU CI cannot see that bug.
 
 - `test_goal_sites.py`, push-v3 and push-wall-v3: the goal site's height is
   5.7e-6 m off, against a bound of 1e-6 m. Push's goal z is the puck's resting
-  height, and C and Warp break a 4-point contact-pruning tie on the level
-  puck's rim differently (float64 against float32).
+  height, which the port calibrates with a C MuJoCo settle. That settle ran on
+  the package's model, native CCD off for Warp; on C 4.1 the flag moves the
+  puck. Fixed in 93593db (branch fix/push-calibration-c-model), which settles
+  Meta-World's own model: these tests pass there on the CPU.
 - `test_model_diff.py`, push-v3 and push-wall-v3: the same goal site; the
   model diff below shows it.
 - `test_task_trace.py`, peg-insert-side-v3: `peg_head_pos_init` is 1.01e-5 off
-  Meta-World's, against a bound of 1e-5. The gap is all in x; the cause is not
-  yet found.
+  Meta-World's, against a bound of 1e-5. Meta-World reads it after the reset's
+  hand settle, in which the peg drops onto the table. In C 4.1 the friction
+  along x then grows about 20-fold a substep from rounding level and slides
+  the peg 1.01e-5 m; C 3.10, with the same model and options, slides it 8e-9 m,
+  as the port does. Open: a C 4.1 solver change, not reproduced yet in a
+  minimal scene.
 
 ## One step from Meta-World's states
 
@@ -697,9 +703,8 @@ and after 3 resets (episode-start and derived values), 350 comparisons. **One
 undocumented difference, on two tasks** (push-v3, push-wall-v3, in all 6 of
 their comparisons after a reset): the goal site's `site_pos` is 5.7e-6 m off
 (0.019968 m against 0.019973 m in height), over the 1e-6 bound (on 3.10 it was
-within it). Push's goal z is the puck's resting height, and C and Warp break a
-4-point contact-pruning tie on the level puck's rim differently (float64 against
-float32). **Open**; `test_model_diff.py` and `test_goal_sites.py` fail on it.
+within it). The port's C calibration of the puck's resting height ran with
+native CCD off; fixed in 93593db (see "Open: the 5 failures" above).
 Every other differing field is documented:
 
 - `opt.iterations`, `opt.ls_iterations`: 6 and 6 against 50 and 50 on the
@@ -743,8 +748,9 @@ draws were refused by Meta-World.)
 
 At `9c522e7` the test that holds the port's reset draws to Meta-World's
 (`tests/test_task_trace.py`) fails on one value: peg-insert-side-v3's
-`peg_head_pos_init` is 1.01e-5 off, against a bound of 1e-5. The gap is all in
-x; the cause is not yet found. **Open.**
+`peg_head_pos_init` is 1.01e-5 off, against a bound of 1e-5: C 4.1 slides the
+peg 1.01e-5 m in x as it lands during the hand settle, where C 3.10 and the port
+slide it 8e-9 m (see "Open: the 5 failures" above). **Open.**
 
 What this does not cover: a comparison that occurs on one side only. On 15
 tasks one side has a comparison, with a line the other never reaches in the
