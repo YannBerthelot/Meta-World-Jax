@@ -1013,9 +1013,41 @@ digit: this is part of why 256 episodes and intervals are used above.
 
 ## Speed
 
+### On MuJoCo 4.1, at `c822522`
+
+Timed on bob in windows the owner approved (labd plans
+`2026-12-16-mwmjx-speed-41` and `-41b`, the second rerunning one job whose time
+limit did not fit its window): metaworld-mjx alone on a locked L40S (GPU 2) with
+6 locked host cores, Meta-World 3.1.2 on C MuJoCo 4.1 on locked cores, the same
+13 tasks, sizes and repeats as on 3.10 below. Raw rows:
+`docs/data/speed-gpu-c822522.jsonl` (both modes), `speed-cpu-c822522.jsonl`,
+`patch-cost-gpu-c822522.jsonl`, `train-cost-c822522.jsonl`.
+
+Median over the 13 tasks (range in brackets):
+
+| Envs | metaworld-mjx 4.1 against 3.10, default mode | Deterministic mode against default, 4.1 |
+|---:|---|---|
+| 1 | 1.39x (1.27-1.49) | 0.54x (0.53-0.61) |
+| 16 | 1.37x (1.29-2.24) | 0.57x (0.51-0.64) |
+| 256 | 1.56x (1.31-2.46) | 0.51x (0.41-0.70) |
+| 1,024 | 1.62x (1.28-2.38) | 0.49x (0.39-0.69) |
+| 4,096 | 1.63x (1.19-2.19) | 0.44x (0.41-0.64) |
+
+- At 4,096 envs the default mode runs 210,453 (handle-press-side-v3) to 546,346
+  (door-close-v3) steps/s; deterministic, 133,784 to 229,219.
+- Meta-World on C 4.1 steps 1.1-1.2x faster than on C 3.10 (one process:
+  reach-v3 3,278 against 2,777 steps/s, pick-place-v3 1,614 against 1,468).
+- The two remaining patches cost nothing measurable: pick-place-v3 and
+  bin-picking-v3 at 256 envs move by at most 1.5% with either or both off.
+- SAC (Ajax's defaults, 2 x 50k steps, hours per 100k steps, second chunk):
+  metaworld-mjx 0.075 (door-close-v3) and 0.080 (handle-press-side-v3) on
+  about 1.1 cores, against 0.117 and 0.154 on 3.10; Meta-World 0.236 and
+  0.228 on about 4 cores, unchanged.
+
+### On MuJoCo 3.10, at `973aff4`
+
 Measured on MuJoCo 3.10 at `973aff4` (Meta-World on C 3.10, the port on Warp
-3.10 with five patches); to be re-timed on 4.1, where two patches remain and
-Meta-World's step cost may differ. Timed on bob in windows the owner approved
+3.10 with five patches). Timed on bob in windows the owner approved
 (labd plans `2026-12-15-mwmjx-speed-4`, `-5`, `-6`), at `973aff4`: metaworld-mjx
 alone on a locked NVIDIA L40S with 6 locked host cores, Meta-World 3.1.2 on
 locked CPU cores (an L3 group of 6 cores each, SMT siblings idle). Raw rows:
