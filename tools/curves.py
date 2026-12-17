@@ -355,7 +355,13 @@ def train(args: argparse.Namespace) -> int:
         print(f"{list(outs.values())} already hold this run", flush=True)
         return 0
     env = training_env(args.side, args.task, seeds)
-    options = {"env_params": env.default_params} if args.side == "metaworld" else {}
+    if args.side == "metaworld":
+        options = {"env_params": env.default_params}
+    else:
+        # The replay's rows in pinned host memory, the device holding only each
+        # update's batch: same numbers bit for bit (Ajax #619), and GPU runs
+        # pack by host RAM, not VRAM (owner, 12-18).
+        options = {"replay_on_host": True}
     agent = getattr(ajax, args.agent)(env, **options)
     if agent.n_envs != 1:
         # Meta-World ignores reset(seed): copies built alike draw the same
