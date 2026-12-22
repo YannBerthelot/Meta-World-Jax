@@ -1098,12 +1098,65 @@ one); metaworld-mjx 0.12 to 0.15 h per 100,000 steps on the L40S, using 1.1
 host cores. With one environment SAC is bound by the agent, not the physics,
 on both sides.
 
+## Learning: SAC from scratch, stage 1
+
+Ajax's SAC with Ajax's default settings, trained from scratch on each side, 1
+environment, 1,000,000 steps, on the 10 MT10 tasks; every 10,000 steps from
+20,000, 10 evaluation episodes. Meta-World 3.1.2 runs on C MuJoCo 4.1 on the
+CPU (one process a seed); metaworld-mjx on the L40S, 5 seeds a process.
+Stage 1 is 5 seeds a side and task, seeds 0 to 4. The summaries are fixed
+before the runs (tools/plot_curves.py): interquartile means (IQM) over seeds
+with 95% percentile bootstrap intervals, a seed's final value the seed's mean over the last 10 evaluations, and the return's margin of ±5% of Meta-World's IQM.
+Stage 1 measures the spread that sizes stage 2 (tools/curves_jobs.py); stage 1's "undecided" verdicts are what 5 seeds can tell, not results.
+
+Pins: metaworld-mjx `2991d58` (MuJoCo 4.1; before `285bbc8`, a commit that moves
+peg-insert-side's peg head by 10 µm at reset) with Ajax `036edc4`; 42 of the
+50 Meta-World runs at the same pins, the other 8 (window-close-v3 and
+window-open-v3) at `8c320f0` with Ajax `140df8fa`, whose replay layout leaves
+SAC's maths unchanged. Raw records: `data/curves-stage1-2991d58.jsonl`.
+
+![SAC learning curves on the 10 MT10 tasks: IQM over 5 seeds a side, with
+95% bands](curves-light.png)
+
+| Task | Meta-World | metaworld-mjx | Return, metaworld-mjx over Meta-World (95% CI) | Within ±5% | Seeds a side for 80% power |
+|---|---|---|---|---|---|
+| button-press-topdown-v3 | 3,769 | 3,768 | -0.0% (-1.7% to +6.3%) | undecided | 10 |
+| door-open-v3 | 4,441 | 4,507 | +1.5% (-1.5% to +5.2%) | undecided | 6 |
+| drawer-close-v3 | 4,807 | 4,830 | +0.5% (-1.4% to +2.7%) | within | 2 |
+| drawer-open-v3 | 2,626 | 2,622 | -0.1% (-29.4% to +0.6%) | undecided | > 100 |
+| peg-insert-side-v3 | 2,289 | 1,677 | -26.7% (-95.7% to +171.5%) | undecided | > 100 |
+| pick-place-v3 | 30 | 8 | -72.8% (-98.7% to +94.5%) | undecided | > 100 |
+| push-v3 | 101 | 159 | +57.0% (-68.3% to +1357.2%) | undecided | > 100 |
+| reach-v3 | 4,824 | 4,847 | +0.5% (-0.4% to +2.8%) | within | 2 |
+| window-close-v3 | 4,414 | 4,288 | -2.8% (-9.7% to +9.4%) | undecided | 45 |
+| window-open-v3 | 4,428 | 4,413 | -0.3% (-1.7% to +3.1%) | within | 2 |
+
+| Task | Success, Meta-World | Success, metaworld-mjx | Difference, points (95% CI) |
+|---|---|---|---|
+| button-press-topdown-v3 | 1.00 | 1.00 | +0.0 (+0.0 to +0.0) |
+| door-open-v3 | 1.00 | 1.00 | +0.0 (-0.7 to +2.0) |
+| drawer-close-v3 | 1.00 | 1.00 | +0.0 (-0.7 to +0.0) |
+| drawer-open-v3 | 0.01 | 0.00 | -1.0 (-67.7 to +0.0) |
+| peg-insert-side-v3 | 0.39 | 0.13 | -26.3 (-83.3 to +17.0) |
+| pick-place-v3 | 0.00 | 0.00 | +0.0 (-15.3 to +1.0) |
+| push-v3 | 0.02 | 0.04 | +1.7 (-3.7 to +12.7) |
+| reach-v3 | 0.97 | 0.99 | +2.3 (-2.0 to +8.7) |
+| window-close-v3 | 1.00 | 1.00 | +0.0 (+0.0 to +2.0) |
+| window-open-v3 | 1.00 | 1.00 | +0.0 (+0.0 to +0.0) |
+
+So far: no task's return lies outside the margin; 3 returns lie within the margin. Where
+SAC solves a task on both sides (6 tasks) the curves overlap from start to
+end. On drawer-open, pick-place and push SAC rarely succeeds on either side
+at 1,000,000 steps, and a few lucky seeds make the return's spread too wide
+for ±5% at any affordable count. Peg-insert-side is learned later and less
+often on metaworld-mjx in these 5 seeds (success IQM 0.13 against 0.39); the success interval holds zero, and whether the gap is real is stage 2's question.
+Cost: a Meta-World seed took 2.6 h (median) on 2 cores and at most 3.3 GB of
+RAM; a metaworld-mjx process of 5 seeds 10.8 h on a shared L40S, 14.2 GB of
+RAM and 1.8 GB of GPU memory.
+
 ## Not checked yet
 
-- Learning: an agent trained from scratch on both sides, as gymnasium-mjx
-  does with SAC. The tools are in `tools/curves*.py`; no result is in the
-  repository. The expert checks show the tasks can be solved alike, not that
-  they are learned alike.
+- Learning, stage 2: the seeds stage 1's spread asks for (above).
 - The MT and ML benchmarks' goals and task lists are checked (test suite); a
   learning comparison on them is not.
 - Long open-loop drift beyond 500 steps; more than 8 episodes of drift.

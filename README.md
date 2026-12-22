@@ -56,6 +56,7 @@ tool in `tools/` whose raw output is in `docs/data/`; the tables come from
 | Meta-World's scripted expert from Meta-World's own reset draws, 256 episodes a task, all 50 tasks, 90% intervals of the paired difference | success equivalent within ±5 points on all 50; return within ±5% on 48, and on the other 2 (push-back-v3, sweep-into-v3) the interval contains zero |
 | Same, each side drawing its own resets | success equivalent on 44, not shown on 4, different on 2 (box-close-v3 3 points lower, hand-insert-v3 3 points higher; the paired intervals are within ±1 point); return equivalent on 40, not shown on 9, different on 1 |
 | One step from Meta-World's states along its expert, all 50 tasks, 25,000 states | success flag disagrees in 0 of 25,000; observation within 2.0e-3; reward gap 8.5e-8 at the median |
+| SAC trained from scratch, 10 MT10 tasks, 1,000,000 steps, 5 seeds a side (stage 1 of 2) | return within ±5% on 3, outside on none, undecided on 7 at 5 seeds; success alike where SAC solves the task; stage 2 sized from this spread |
 | Tests on an NVIDIA L40S | 587 passed, 0 failed |
 
 Where it still departs from Meta-World, and why:
