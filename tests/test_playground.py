@@ -96,3 +96,39 @@ def test_a_step_is_the_wrapped_environments_step():
     np.testing.assert_array_equal(state.obs, own.obs)
     assert float(state.reward) == float(own.reward)
     assert float(state.done) == 0.0
+
+
+def metaworld_goal_obs(name: str, seed: int) -> np.ndarray:
+    """What an episode on each of MT1(name, seed)'s 50 goals observes of its
+    goal (reach puts rand_vec[3:] in the last 3 of 39 observations)."""
+    import pickle
+
+    tasks = metaworld.MT1(name, seed=seed).train_tasks
+    return np.stack([pickle.loads(t.data)["rand_vec"][3:] for t in tasks])
+
+
+def test_packed_seeds_each_draw_the_goals_of_their_own_mt1():
+    from curves import metaworld_goals  # the tools/ scripts: see conftest
+
+    seeds = [0, 3]
+    task = PlaygroundTask.of_seeds({s: metaworld_goals("reach-v3", s) for s in seeds})
+    keys = jax.random.split(jax.random.key(2), 12)
+
+    @jax.jit
+    def reset_for(seed):
+        return jax.vmap(task.for_seed(seed).reset)(keys)
+
+    for seed, other in [(0, 3), (3, 0)]:
+        goals = metaworld_goal_obs("reach-v3", seed)
+        observed = np.asarray(reset_for(jnp.int32(seed)).obs)[:, 36:]
+        index = np.asarray(reset_for(jnp.int32(seed)).info[TASK])
+        np.testing.assert_allclose(observed, goals[index], atol=1e-6)
+        # The two seeds' 50 goals differ, so a seed on the other's would show.
+        assert not np.allclose(goals, metaworld_goal_obs("reach-v3", other))
+
+
+def test_a_task_without_a_seed_table_is_the_same_for_every_seed(reach):
+    keys = jax.random.split(jax.random.key(4), 4)
+    plain = jax.jit(jax.vmap(reach.reset))(keys)
+    seeded = jax.jit(lambda s: jax.vmap(reach.for_seed(s).reset)(keys))(jnp.int32(7))
+    np.testing.assert_array_equal(plain.obs, seeded.obs)

@@ -25,9 +25,15 @@ one's goal.
     from metaworld_mjx.playground import PlaygroundTask
 
     agent = ajax.SAC(PlaygroundTask(MT1("reach-v3", seed=0).train_tasks))
+
+Several seeds can train in one program (Ajax's ``train(seed=[...])``) when each
+keeps its own goals, as ``MT1(task, seed)`` gives each its own 50:
+``PlaygroundTask.of_seeds({seed: goals})`` holds every seed's goals, and Ajax's
+``for_seed`` hook, called with the member's (traced) seed, picks the seed's.
 """
 
-from collections.abc import Sequence
+import copy
+from collections.abc import Mapping, Sequence
 
 import jax
 import jax.numpy as jnp
@@ -60,6 +66,8 @@ class PlaygroundTask(playground.MjxEnv):
         self.sawyer = make_env_for_task(tasks[0], config)
         self.rand_vecs = jnp.asarray(np.stack([t.rand_vec for t in tasks]), jnp.float32)
         self._model = jax.tree.structure(self.sawyer.mjx_model)
+        # Set by of_seeds: every seed's goals, and the row of this copy's seed.
+        self._seeds = self._goals = self._row = None
         super().__init__(
             config_dict.create(
                 ctrl_dt=self.sawyer.dt,
@@ -69,14 +77,43 @@ class PlaygroundTask(playground.MjxEnv):
             )
         )
 
+    @classmethod
+    def of_seeds(
+        cls,
+        tasks_by_seed: Mapping[int, Sequence[Task]],
+        config: SawyerXYZConfig | None = None,
+    ) -> "PlaygroundTask":
+        """An environment whose goals depend on the seed it trains for: seed
+        ``s`` draws from ``tasks_by_seed[s]``. Ajax calls ``for_seed`` with a
+        traced seed, so the goals of every seed are tabled here, in Python."""
+        seeds = list(tasks_by_seed)
+        task = cls(tasks_by_seed[seeds[0]], config)
+        task._seeds = jnp.asarray(seeds, jnp.int32)
+        task._goals = jnp.asarray(
+            np.stack([[t.rand_vec for t in tasks_by_seed[s]] for s in seeds]),
+            jnp.float32,
+        )
+        task._row = jnp.zeros((), jnp.int32)
+        return task
+
+    def for_seed(self, seed) -> "PlaygroundTask":
+        """A copy drawing the goals of ``seed`` (a traced int32 scalar); this
+        environment itself when it holds one set of goals."""
+        if self._goals is None:
+            return self
+        task = copy.copy(self)
+        task._row = jnp.argmax(self._seeds == seed)
+        return task
+
     @property
     def episode_length(self) -> int:
         return self.sawyer.config.max_path_length
 
     def reset(self, rng: jax.Array) -> playground.State:
         rng, draw = jax.random.split(rng)
-        index = jax.random.randint(draw, (), 0, self.rand_vecs.shape[0])
-        state = self.sawyer.reset(rng, rand_vec=self.rand_vecs[index])
+        goals = self.rand_vecs if self._goals is None else self._goals[self._row]
+        index = jax.random.randint(draw, (), 0, goals.shape[0])
+        state = self.sawyer.reset(rng, rand_vec=goals[index])
         info = {**state.info, MODEL: jax.tree.leaves(state.model), TASK: index}
         done = jnp.zeros((), jnp.float32)
         return playground.State(

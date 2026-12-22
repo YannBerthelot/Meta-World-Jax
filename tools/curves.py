@@ -12,6 +12,14 @@ The same agent (Ajax's, default settings) trains on one MT1 task, on one side:
   ``MT1(TASK, seed=SEED)``): seed SEED of one side is paired with seed SEED
   of the other.
 
+Several metaworld-mjx seeds can share one process and one GPU program
+(--seed 0 1 2 3 4 --out "runs/{seed}.jsonl"): Ajax's train(seed=[...]) with
+the environment's for_seed hook gives each seed its own 50 goals
+(PlaygroundTask.of_seeds). Records stay one file and one row per seed, as when
+a seed runs alone; the chunks and the checkpoint are the job's (OUT with the
+seed range). Meta-World's side steps in Python, which the hook refuses: one
+seed a process there.
+
 Each episode starts on one of the seed's 50 goals, drawn uniformly, and is
 truncated at 500 steps. Every --eval-every steps the deterministic policy
 plays --eval-episodes fresh 500-step episodes, each on a goal drawn from the
@@ -53,6 +61,7 @@ import socket
 import subprocess
 import sys
 import time
+from functools import partial
 
 import gymnasium
 import numpy as np
@@ -111,27 +120,28 @@ if TRAINING_ID not in gymnasium.registry:
     gymnasium.register(TRAINING_ID, entry_point=_metaworld_with_model_fields)
 
 
-def training_env(side: str, task: str, seed: int):
+def training_env(side: str, task: str, seeds: list[int]):
     if side == "metaworld":
         from ajax.environments.gymnasium import GymnasiumEnv
 
+        (seed,) = seeds
         return GymnasiumEnv(
             TRAINING_ID, env_name=task, seed=seed, max_episode_steps=EPISODE_STEPS
         )
     from metaworld_mjx.playground import PlaygroundTask
 
-    return PlaygroundTask(metaworld_goals(task, seed))
+    return PlaygroundTask.of_seeds({s: metaworld_goals(task, s) for s in seeds})
 
 
-def seed_policy(agent, state):
-    """The policy of a train call's one seed: Ajax's agent.policy, on the
-    state without the environment's, which a policy does not read. There
-    MuJoCo Warp keeps its contact buffers once for every environment and
-    seed, without the seeds' axis, and agent.policy indexes every leaf on
-    it; telling those leaves apart by shape would take a buffer whose first
-    length is the seed count for a seed axis."""
+def seed_policy(agent, state, index):
+    """The policy of seed number ``index`` of a train call: Ajax's
+    agent.policy, on the state without the environment's, which a policy does
+    not read. There MuJoCo Warp keeps its contact buffers once for every
+    environment and seed, without the seeds' axis, and agent.policy indexes
+    every leaf on it; telling those leaves apart by shape would take a buffer
+    whose first length is the seed count for a seed axis."""
     collector = state.collector_state.replace(_env_state=None)
-    return agent.policy(state.replace(collector_state=collector), 0)
+    return agent.policy(state.replace(collector_state=collector), index)
 
 
 def episode_seed(seed: int, step: int, episode: int) -> int:
@@ -148,7 +158,8 @@ class MetaWorldEvaluation:
         self.env, self.seed, self.episodes = metaworld_env(task, seed), seed, episodes
 
     def __call__(self, agent, state, step: int) -> tuple[np.ndarray, np.ndarray]:
-        policy = seed_policy(agent, state)
+        """(returns, successes) of the one seed, shaped (1, episodes)."""
+        policy = seed_policy(agent, state, 0)
         returns, successes = np.zeros(self.episodes), np.zeros(self.episodes, bool)
         for episode in range(self.episodes):
             self.env.unwrapped.seed(episode_seed(self.seed, step, episode))
@@ -163,19 +174,21 @@ class MetaWorldEvaluation:
                 successes[episode] |= info["success"] >= 1.0
                 if terminated or truncated:
                     break
-        return returns, successes
+        return returns[None], successes[None]
 
 
-def mjx_evaluation(agent, env, seed: int, episodes: int):
-    """Episodes of env (a PlaygroundTask) side by side, in one program."""
+def mjx_evaluation(agent, env, seeds: list[int], episodes: int):
+    """Episodes of env (a PlaygroundTask) side by side, in one program for
+    all seeds: seed number i plays its policy on its own goals (for_seed)."""
     import jax
     import jax.numpy as jnp
 
-    reset, step = jax.vmap(env.reset), jax.vmap(env.step)
-
-    @jax.jit
-    def run(state, key):
-        policy = seed_policy(agent, state)
+    # index is static: agent.policy checks it against the seed count in Python.
+    @partial(jax.jit, static_argnames="index")
+    def run(state, key, index, seed):
+        task = env.for_seed(seed)
+        reset, step = jax.vmap(task.reset), jax.vmap(task.step)
+        policy = seed_policy(agent, state, index)
 
         def body(carry, _):
             env_state, acting, returns, successes = carry
@@ -197,8 +210,14 @@ def mjx_evaluation(agent, env, seed: int, episodes: int):
         return returns, successes
 
     def evaluate(agent, state, at: int) -> tuple[np.ndarray, np.ndarray]:
-        key = jax.random.fold_in(jax.random.PRNGKey(seed), at)
-        return tuple(np.asarray(x) for x in run(state, key))
+        """(returns, successes) shaped (seeds, episodes); a seed's draws do
+        not depend on the seeds it is packed with."""
+        keys = [jax.random.fold_in(jax.random.PRNGKey(s), at) for s in seeds]
+        played = [
+            run(state, k, index=i, seed=jnp.int32(s))
+            for i, (s, k) in enumerate(zip(seeds, keys))
+        ]
+        return tuple(np.stack([np.asarray(p[j]) for p in played]) for j in (0, 1))
 
     return evaluate
 
@@ -313,14 +332,36 @@ def train(args: argparse.Namespace) -> int:
     if args.steps % args.eval_every or args.chunk % args.eval_every:
         sys.exit("--steps and --chunk must be whole --eval-every intervals")
     committed()  # this checkout is its commit, refused at the start: no training lost
-    run = (args.side, args.task, args.seed)
-    out = pathlib.Path(args.out)
-    finished = read_records(out, repair=True)
-    if any((r["side"], r["task"], r["seed"]) == run for r in finished):
-        print(f"{out} already holds this run", flush=True)
+    seeds = args.seed
+    if args.side == "metaworld" and len(seeds) != 1:
+        sys.exit("Meta-World's side steps in Python: one seed a process")
+    if len(seeds) != len(set(seeds)):
+        sys.exit(f"--seed repeats a seed: {seeds}")
+    if len(seeds) > 1 and "{seed}" not in args.out:
+        sys.exit('several seeds need --out with "{seed}": a file for each')
+    outs = {s: pathlib.Path(args.out.format(seed=s)) for s in seeds}
+    # The job's own files (chunks, checkpoint): one for all its seeds.
+    stem = args.out.format(
+        seed=f"{min(seeds)}-{max(seeds)}" if len(seeds) > 1 else seeds[0]
+    )
+    finished = {s: read_records(o, repair=True) for s, o in outs.items()}
+    is_done = {
+        s: any(
+            (r["side"], r["task"], r["seed"]) == (args.side, args.task, s) for r in rows
+        )
+        for s, rows in finished.items()
+    }
+    if all(is_done.values()):
+        print(f"{list(outs.values())} already hold this run", flush=True)
         return 0
-    env = training_env(*run)
-    options = {"env_params": env.default_params} if args.side == "metaworld" else {}
+    env = training_env(args.side, args.task, seeds)
+    if args.side == "metaworld":
+        options = {"env_params": env.default_params}
+    else:
+        # The replay's rows in pinned host memory, the device holding only each
+        # update's batch: same numbers bit for bit (Ajax #619), and GPU runs
+        # pack by host RAM, not VRAM (owner, 12-18).
+        options = {"replay_on_host": True}
     agent = getattr(ajax, args.agent)(env, **options)
     if agent.n_envs != 1:
         # Meta-World ignores reset(seed): copies built alike draw the same
@@ -333,14 +374,11 @@ def train(args: argparse.Namespace) -> int:
     points = range(args.eval_every, args.steps + 1, args.eval_every)
     points = [p for p in points if p != starts]
     if args.side == "metaworld":
-        evaluate = MetaWorldEvaluation(args.task, args.seed, args.eval_episodes)
+        evaluate = MetaWorldEvaluation(args.task, seeds[0], args.eval_episodes)
     else:
-        evaluate = mjx_evaluation(agent, env, args.seed, args.eval_episodes)
+        evaluate = mjx_evaluation(agent, env, seeds, args.eval_episodes)
     options = {"total_timesteps": args.steps, "logging_config": None}
-    folder, log = (
-        pathlib.Path(args.out + ".ckpt"),
-        pathlib.Path(args.out + ".chunks.jsonl"),
-    )
+    folder, log = pathlib.Path(stem + ".ckpt"), pathlib.Path(stem + ".chunks.jsonl")
     folder.mkdir(parents=True, exist_ok=True)
 
     def checkpoint(step: int) -> pathlib.Path:
@@ -352,7 +390,7 @@ def train(args: argparse.Namespace) -> int:
         print(f"no checkpoint at {start}: starting again from 0", flush=True)
         records, start = [], 0
         log.unlink()
-    print(f"{args.side} {args.task} seed {args.seed}: from step {start}", flush=True)
+    print(f"{args.side} {args.task} seeds {seeds}: from step {start}", flush=True)
     done = 0
     while start < args.steps:
         if args.max_chunks and done == args.max_chunks:
@@ -362,13 +400,14 @@ def train(args: argparse.Namespace) -> int:
         state = (
             load_checkpoint(agent, str(checkpoint(start)), **options) if start else None
         )
-        record = {"side": args.side, "task": args.task, "seed": args.seed}
+        # steps[k], returns[k], success[k]: evaluation k; one value a seed.
+        record = {"side": args.side, "task": args.task, "seeds": seeds}
         record.update(start=start, end=end, steps=[], returns=[], success=[])
         record["eval_s"] = 0.0
         at = start
         for stop in [p for p in points if start < p < end] + [end]:
             state, _ = agent.train(
-                seed=[args.seed], n_timesteps=stop - at, initial_state=state, **options
+                seed=seeds, n_timesteps=stop - at, initial_state=state, **options
             )
             reached = int(
                 shared_counters(state, agent.per_seed_update_counts)["timestep"]
@@ -381,8 +420,8 @@ def train(args: argparse.Namespace) -> int:
                 returns, successes = evaluate(agent, state, stop)
                 record["eval_s"] += time.time() - timer
                 record["steps"].append(stop)
-                record["returns"].append(float(returns.mean()))
-                record["success"].append(float(successes.mean()))
+                record["returns"].append(returns.mean(axis=1).tolist())
+                record["success"].append(successes.mean(axis=1).tolist())
         temporary = pathlib.Path(str(checkpoint(end)) + ".tmp")
         save_checkpoint(state, str(temporary))
         temporary.replace(checkpoint(end))
@@ -400,36 +439,44 @@ def train(args: argparse.Namespace) -> int:
         print(
             f"chunk {start}-{end}: {record['wall_s']:.0f} s"
             f" ({record['eval_s']:.0f} s evaluating), return"
-            f" {record['returns'][-1]:.1f}, success {record['success'][-1]:.2f}",
+            f" {np.round(record['returns'][-1], 1).tolist()}, success"
+            f" {np.round(record['success'][-1], 2).tolist()}",
             flush=True,
         )
         start, done = end, done + 1
         del state
 
-    row = {
-        "agent": args.agent,
-        "task": args.task,
-        "side": args.side,
-        "seed": args.seed,
-        "eval_episodes": args.eval_episodes,
-        "steps": [x for r in records for x in r["steps"]],
-        "returns": [x for r in records for x in r["returns"]],
-        "success": [x for r in records for x in r["success"]],
-        "wall_s": sum(r["wall_s"] for r in records),
-        "eval_s": sum(r["eval_s"] for r in records),
-        "cpu_s": sum(r["cpu_s"] for r in records),
-        "chunks": len(records),
-        "rss_gb": max(r["rss_gb"] for r in records),
-        "device_peak_gb": max(r["device_peak_gb"] for r in records),
-    }
-    # One value each when every chunk ran alike, else every one.
-    for field in ("host", "device", "cpu", "metaworld_mjx", "ajax", "versions"):
-        values = list(
-            {json.dumps(r[field], sort_keys=True): r[field] for r in records}.values()
-        )
-        row[field] = values[0] if len(values) == 1 else values
-    with open(args.out, "a") as file:
-        file.write(json.dumps(row) + "\n")
+    for i, seed in enumerate(seeds):
+        if is_done[seed]:
+            continue
+        # A packed job's time and memory are its own, shared by its seeds.
+        row = {
+            "agent": args.agent,
+            "task": args.task,
+            "side": args.side,
+            "seed": seed,
+            "seeds_in_job": len(seeds),
+            "eval_episodes": args.eval_episodes,
+            "steps": [x for r in records for x in r["steps"]],
+            "returns": [x[i] for r in records for x in r["returns"]],
+            "success": [x[i] for r in records for x in r["success"]],
+            "wall_s": sum(r["wall_s"] for r in records),
+            "eval_s": sum(r["eval_s"] for r in records),
+            "cpu_s": sum(r["cpu_s"] for r in records),
+            "chunks": len(records),
+            "rss_gb": max(r["rss_gb"] for r in records),
+            "device_peak_gb": max(r["device_peak_gb"] for r in records),
+        }
+        # One value each when every chunk ran alike, else every one.
+        for field in ("host", "device", "cpu", "metaworld_mjx", "ajax", "versions"):
+            values = list(
+                {
+                    json.dumps(r[field], sort_keys=True): r[field] for r in records
+                }.values()
+            )
+            row[field] = values[0] if len(values) == 1 else values
+        with open(outs[seed], "a") as file:
+            file.write(json.dumps(row) + "\n")
     for path in folder.glob("step-*.pkl*"):
         path.unlink()
     folder.rmdir()
@@ -441,7 +488,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--side", choices=SIDES, required=True)
     parser.add_argument("--task", required=True)
-    parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--seed", type=int, nargs="+", required=True)
     parser.add_argument("--agent", default="SAC")
     parser.add_argument("--steps", type=int, default=1_000_000)
     parser.add_argument("--eval-every", type=int, default=10_000)
