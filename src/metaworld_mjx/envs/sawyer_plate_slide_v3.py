@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import jax
 import jax.numpy as jnp
 from mujoco import mjx
@@ -16,6 +14,19 @@ from metaworld_mjx.utils import reward as reward_utils
 
 class _SawyerPlateSlideBase(SawyerXYZEnv):
     TARGET_RADIUS = 0.05
+    #: Whether Meta-World's reset moves the cabinet (body puck_goal) to the
+    #: goal. plate-slide-v3 sets model.body_pos; plate-slide-back-v3 and
+    #: plate-slide-side-v3 write data.xpos instead, which Meta-World's next
+    #: forward pass recomputes from the model, so their cabinet stays where
+    #: the model file puts it, and only the goal site moves.
+    MOVES_CABINET = True
+    #: The puck slides on two joints, flush with the table top: its table
+    #: contacts sit at distance 0 with no joint along their normal, so in C
+    #: MuJoCo 4.1 they carry no force (3.10 drops them). MuJoCo Warp's float32
+    #: puts the puck 1.4e-8 m into the table, and any overlap turns the table's
+    #: friction on: in C, the puck 14 nm lower ends the expert's first 150
+    #: steps 4 cm short. Excluding the pair gives C's forces.
+    EXCLUDED_PAIRS = (("tablelink", "puck"),)
 
     def __init__(self, config: SawyerXYZConfig | None = None):
         super().__init__(config)
@@ -57,9 +68,13 @@ class _SawyerPlateSlideBase(SawyerXYZEnv):
         return self.reset_state_from_rand_vec(vec)
 
     def apply_reset_state(self, model, data, reset_state):
-        body_pos = model.body_pos.at[self._puck_goal_body_id].set(reset_state["goal_pos"])
         site_pos = model.site_pos.at[self._goal_site_id].set(reset_state["goal_pos"])
-        model = model.replace(body_pos=body_pos, site_pos=site_pos)
+        model = model.replace(site_pos=site_pos)
+        if self.MOVES_CABINET:
+            body_pos = model.body_pos.at[self._puck_goal_body_id].set(
+                reset_state["goal_pos"]
+            )
+            model = model.replace(body_pos=body_pos)
         data = self._set_puck_slide(data, reset_state["slide_xy"])
         return model, data
 
@@ -67,7 +82,9 @@ class _SawyerPlateSlideBase(SawyerXYZEnv):
         del rand_vec
         return jnp.zeros(2)
 
-    def _plate_reward(self, data, info, tcp_opened, *, subtract_target_radius: bool = False):
+    def _plate_reward(
+        self, data, info, tcp_opened, *, subtract_target_radius: bool = False
+    ):
         tcp = self._tcp_center(data)
         obj = self.get_obj_pos(data)
         target = info["goal_pos"]
@@ -97,6 +114,7 @@ class SawyerPlateSlideEnvV3(_SawyerPlateSlideBase):
     @property
     def xml_path(self):
         from metaworld_mjx.asset_paths import sawyer_xml_path
+
         return sawyer_xml_path("sawyer_plate_slide.xml")
 
     def random_reset_bounds(self):
@@ -112,8 +130,8 @@ class SawyerPlateSlideEnvV3(_SawyerPlateSlideBase):
     def compute_reward(self, data, action, info):
         del action
         tcp_opened = self._gripper_opening(data)
-        obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
-            data, info, tcp_opened
+        _obj, _tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = (
+            self._plate_reward(data, info, tcp_opened)
         )
         reward = 8.0 * reward_utils.hamacher_product(object_grasped, in_place)
         reward = jnp.where(obj_to_target < self.TARGET_RADIUS, 10.0, reward)
@@ -129,9 +147,12 @@ class SawyerPlateSlideEnvV3(_SawyerPlateSlideBase):
 
 
 class SawyerPlateSlideBackEnvV3(_SawyerPlateSlideBase):
+    MOVES_CABINET = False  # see _SawyerPlateSlideBase
+
     @property
     def xml_path(self):
         from metaworld_mjx.asset_paths import sawyer_xml_path
+
         return sawyer_xml_path("sawyer_plate_slide.xml")
 
     def random_reset_bounds(self):
@@ -147,8 +168,8 @@ class SawyerPlateSlideBackEnvV3(_SawyerPlateSlideBase):
     def compute_reward(self, data, action, info):
         del action
         tcp_opened = self._gripper_opening(data)
-        obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
-            data, info, tcp_opened, subtract_target_radius=True
+        _obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = (
+            self._plate_reward(data, info, tcp_opened, subtract_target_radius=True)
         )
         reward = 1.5 * object_grasped
         low_push = (tcp[2] <= 0.03) & (tcp_to_obj < 0.07)
@@ -166,9 +187,12 @@ class SawyerPlateSlideBackEnvV3(_SawyerPlateSlideBase):
 
 
 class SawyerPlateSlideSideEnvV3(_SawyerPlateSlideBase):
+    MOVES_CABINET = False  # see _SawyerPlateSlideBase
+
     @property
     def xml_path(self):
         from metaworld_mjx.asset_paths import sawyer_xml_path
+
         return sawyer_xml_path("sawyer_plate_slide_sideway.xml")
 
     def random_reset_bounds(self):
@@ -180,8 +204,8 @@ class SawyerPlateSlideSideEnvV3(_SawyerPlateSlideBase):
     def compute_reward(self, data, action, info):
         del action
         tcp_opened = self._gripper_opening(data)
-        obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
-            data, info, tcp_opened, subtract_target_radius=True
+        _obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = (
+            self._plate_reward(data, info, tcp_opened, subtract_target_radius=True)
         )
         reward = 1.5 * object_grasped
         low_push = (tcp[2] <= 0.03) & (tcp_to_obj < 0.07)
@@ -202,6 +226,7 @@ class SawyerPlateSlideBackSideEnvV3(_SawyerPlateSlideBase):
     @property
     def xml_path(self):
         from metaworld_mjx.asset_paths import sawyer_xml_path
+
         return sawyer_xml_path("sawyer_plate_slide_sideway.xml")
 
     def random_reset_bounds(self):
@@ -211,7 +236,9 @@ class SawyerPlateSlideBackSideEnvV3(_SawyerPlateSlideBase):
         return jnp.concatenate([obj, goal_low]), jnp.concatenate([obj, goal_high])
 
     def apply_reset_state(self, model, data, reset_state):
-        body_pos = model.body_pos.at[self._puck_goal_body_id].set(reset_state["obj_init_pos"])
+        body_pos = model.body_pos.at[self._puck_goal_body_id].set(
+            reset_state["obj_init_pos"]
+        )
         site_pos = model.site_pos.at[self._goal_site_id].set(reset_state["goal_pos"])
         model = model.replace(body_pos=body_pos, site_pos=site_pos)
         data = self._set_puck_slide(data, reset_state["slide_xy"])
@@ -224,8 +251,8 @@ class SawyerPlateSlideBackSideEnvV3(_SawyerPlateSlideBase):
     def compute_reward(self, data, action, info):
         del action
         tcp_opened = self._gripper_opening(data)
-        obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
-            data, info, tcp_opened, subtract_target_radius=True
+        _obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = (
+            self._plate_reward(data, info, tcp_opened, subtract_target_radius=True)
         )
         reward = 1.5 * object_grasped
         low_push = (tcp[2] <= 0.03) & (tcp_to_obj < 0.07)

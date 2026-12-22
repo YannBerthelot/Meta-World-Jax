@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Type
-
 from metaworld_mjx.envs.sawyer_assembly_peg_v3 import SawyerNutAssemblyEnvV3
 from metaworld_mjx.envs.sawyer_basketball_v3 import SawyerBasketballEnvV3
 from metaworld_mjx.envs.sawyer_bin_picking_v3 import SawyerBinPickingEnvV3
 from metaworld_mjx.envs.sawyer_box_close_v3 import SawyerBoxCloseEnvV3
-from metaworld_mjx.envs.sawyer_button_press_topdown_v3 import SawyerButtonPressTopdownEnvV3
+from metaworld_mjx.envs.sawyer_button_press_topdown_v3 import (
+    SawyerButtonPressTopdownEnvV3,
+)
 from metaworld_mjx.envs.sawyer_button_press_topdown_wall_v3 import (
     SawyerButtonPressTopdownWallEnvV3,
 )
@@ -17,8 +17,8 @@ from metaworld_mjx.envs.sawyer_button_press_wall_v3 import SawyerButtonPressWall
 from metaworld_mjx.envs.sawyer_coffee_button_v3 import SawyerCoffeeButtonEnvV3
 from metaworld_mjx.envs.sawyer_coffee_pull_v3 import SawyerCoffeePullEnvV3
 from metaworld_mjx.envs.sawyer_coffee_push_v3 import SawyerCoffeePushEnvV3
-from metaworld_mjx.envs.sawyer_disassemble_peg_v3 import SawyerNutDisassembleEnvV3
 from metaworld_mjx.envs.sawyer_dial_turn_v3 import SawyerDialTurnEnvV3
+from metaworld_mjx.envs.sawyer_disassemble_peg_v3 import SawyerNutDisassembleEnvV3
 from metaworld_mjx.envs.sawyer_door_close_v3 import SawyerDoorCloseEnvV3
 from metaworld_mjx.envs.sawyer_door_lock_v3 import SawyerDoorLockEnvV3
 from metaworld_mjx.envs.sawyer_door_unlock_v3 import SawyerDoorUnlockEnvV3
@@ -28,18 +28,20 @@ from metaworld_mjx.envs.sawyer_drawer_open_v3 import SawyerDrawerOpenEnvV3
 from metaworld_mjx.envs.sawyer_faucet_close_v3 import SawyerFaucetCloseEnvV3
 from metaworld_mjx.envs.sawyer_faucet_open_v3 import SawyerFaucetOpenEnvV3
 from metaworld_mjx.envs.sawyer_hammer_v3 import SawyerHammerEnvV3
+from metaworld_mjx.envs.sawyer_hand_insert_v3 import SawyerHandInsertEnvV3
 from metaworld_mjx.envs.sawyer_handle_press_side_v3 import SawyerHandlePressSideEnvV3
 from metaworld_mjx.envs.sawyer_handle_press_v3 import SawyerHandlePressEnvV3
 from metaworld_mjx.envs.sawyer_handle_pull_side_v3 import SawyerHandlePullSideEnvV3
 from metaworld_mjx.envs.sawyer_handle_pull_v3 import SawyerHandlePullEnvV3
-from metaworld_mjx.envs.sawyer_hand_insert_v3 import SawyerHandInsertEnvV3
 from metaworld_mjx.envs.sawyer_lever_pull_v3 import SawyerLeverPullEnvV3
 from metaworld_mjx.envs.sawyer_peg_insertion_side_v3 import SawyerPegInsertionSideEnvV3
 from metaworld_mjx.envs.sawyer_peg_unplug_side_v3 import SawyerPegUnplugSideEnvV3
 from metaworld_mjx.envs.sawyer_pick_out_of_hole_v3 import SawyerPickOutOfHoleEnvV3
 from metaworld_mjx.envs.sawyer_pick_place_v3 import SawyerPickPlaceEnvV3
 from metaworld_mjx.envs.sawyer_pick_place_wall_v3 import SawyerPickPlaceWallEnvV3
-from metaworld_mjx.envs.sawyer_plate_slide_back_side_v3 import SawyerPlateSlideBackSideEnvV3
+from metaworld_mjx.envs.sawyer_plate_slide_back_side_v3 import (
+    SawyerPlateSlideBackSideEnvV3,
+)
 from metaworld_mjx.envs.sawyer_plate_slide_back_v3 import SawyerPlateSlideBackEnvV3
 from metaworld_mjx.envs.sawyer_plate_slide_side_v3 import SawyerPlateSlideSideEnvV3
 from metaworld_mjx.envs.sawyer_plate_slide_v3 import SawyerPlateSlideEnvV3
@@ -57,7 +59,7 @@ from metaworld_mjx.envs.sawyer_window_close_v3 import SawyerWindowCloseEnvV3
 from metaworld_mjx.envs.sawyer_window_open_v3 import SawyerWindowOpenEnvV3
 from metaworld_mjx.envs.sawyer_xyz import SawyerXYZEnv
 
-ENV_CLS_MAP: dict[str, Type[SawyerXYZEnv]] = {
+ENV_CLS_MAP: dict[str, type[SawyerXYZEnv]] = {
     "assembly-v3": SawyerNutAssemblyEnvV3,
     "basketball-v3": SawyerBasketballEnvV3,
     "bin-picking-v3": SawyerBinPickingEnvV3,

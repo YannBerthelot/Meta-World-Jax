@@ -48,7 +48,9 @@ class SawyerPickPlaceWallEnvV3(SawyerXYZEnv):
         obj_high = as_f32([0.05, 0.65, 0.015])
         goal_low = as_f32([-0.05, 0.85, 0.05])
         goal_high = as_f32([0.05, 0.9, 0.3])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def get_obj_pos(self, data: mjx.Data) -> jax.Array:
         return data.geom_xpos[self._obj_geom_id]

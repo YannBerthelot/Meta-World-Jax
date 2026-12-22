@@ -133,7 +133,9 @@ class SawyerDoorUnlockEnvV3(SawyerXYZEnv):
         reward = 2.0 * ready_to_push + 8.0 * pushed
         metrics = {
             "success": (obj_to_target <= 0.02).astype(jnp.float32),
-            "near_object": (jnp.linalg.norm(shoulder_to_lock) <= 0.05).astype(jnp.float32),
+            "near_object": (jnp.linalg.norm(shoulder_to_lock) <= 0.05).astype(
+                jnp.float32
+            ),
             "grasp_success": (self._gripper_opening(data) > 0.0).astype(jnp.float32),
             "grasp_reward": ready_to_push,
             "in_place_reward": pushed,

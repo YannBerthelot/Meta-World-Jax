@@ -12,7 +12,7 @@ from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
 from metaworld_mjx.envs._helpers import (
     as_f32,
-    calibrate_hand_settle_geom_z_offset,
+    calibrate_hand_settle_offset,
     geom_quat_xyzw,
     push_xy_positions_from_rand_vec,
     sample_hstack_rand_vec,
@@ -49,11 +49,15 @@ class _PushXYResetMixin:
         obj_init_pos, goal_pos = push_xy_positions_from_rand_vec(
             reset_state["rand_vec"], obj_z=obj_z
         )
-        return model, data, {
-            **reset_state,
-            "obj_init_pos": obj_init_pos,
-            "goal_pos": goal_pos,
-        }
+        return (
+            model,
+            data,
+            {
+                **reset_state,
+                "obj_init_pos": obj_init_pos,
+                "goal_pos": goal_pos,
+            },
+        )
 
     def finalize_reset(
         self,
@@ -78,16 +82,17 @@ class SawyerPushEnvV3(_PushXYResetMixin, SawyerXYZEnv):
         self._obj_body_id = mjx_env.body_id(self._mj_model, "obj")
         self._obj_geom_id = mjx_env.geom_id(self._mj_model, "objGeom")
         self._goal_site_id = mjx_env.site_id(self._mj_model, "goal")
-        self._geom_z_offset = calibrate_hand_settle_geom_z_offset(
+        self._geom_z_offset = calibrate_hand_settle_offset(
             self._mj_model,
             self._mjx_model,
             self._init_qpos,
             self._init_qvel,
             self.hand_init_pos(),
-            self._obj_geom_id,
+            lambda data: data.geom_xpos[self._obj_geom_id, 2],
             hand_reset_steps=self.config.hand_reset_steps,
             frame_skip=self.config.frame_skip,
             settle_hand=self._settle_hand,
+            xml_path=self.xml_path,
         )
 
     @property
@@ -108,7 +113,9 @@ class SawyerPushEnvV3(_PushXYResetMixin, SawyerXYZEnv):
         obj_high = as_f32([0.1, 0.7, 0.02])
         goal_low = as_f32([-0.1, 0.8, 0.01])
         goal_high = as_f32([0.1, 0.9, 0.02])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def _obj_reset_z(self, data: mjx.Data) -> jax.Array:
         return mjx_env.geom_xpos(data, jnp.array([self._obj_geom_id]))[0, 2]

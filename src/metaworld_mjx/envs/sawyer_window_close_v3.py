@@ -10,7 +10,11 @@ from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
-from metaworld_mjx.envs._helpers import as_f32, sample_obj_only_rand_vec, set_slide_joint
+from metaworld_mjx.envs._helpers import (
+    as_f32,
+    sample_obj_only_rand_vec,
+    set_slide_joint,
+)
 from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
 from metaworld_mjx.utils import reward as reward_utils
 
@@ -90,7 +94,9 @@ class SawyerWindowCloseEnvV3(SawyerXYZEnv):
         window_handle_pos_init = data.site_xpos[self._handle_site_id] + jnp.array(
             [0.2, 0.0, 0.0], dtype=jnp.float32
         )
-        data = set_slide_joint(data, self._slide_qposadr, self._slide_qveladr, jnp.float32(0.2))
+        data = set_slide_joint(
+            data, self._slide_qposadr, self._slide_qveladr, jnp.float32(0.2)
+        )
         reset_state = {
             **reset_state,
             "window_handle_pos_init": window_handle_pos_init,

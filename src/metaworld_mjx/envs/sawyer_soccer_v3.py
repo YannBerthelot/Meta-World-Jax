@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import jax
 import jax.numpy as jnp
-from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
@@ -29,6 +26,7 @@ class SawyerSoccerEnvV3(SawyerXYZEnv):
         super().__init__(config)
         self._ball_body_id = mjx_env.body_id(self._mj_model, "soccer_ball")
         self._goal_body_id = mjx_env.body_id(self._mj_model, "goal_whole")
+        self._goal_site_id = mjx_env.site_id(self._mj_model, "goal")
         self._ball_geom_id = mjx_env.geom_id(self._mj_model, "objGeom")
         self._obj_z = jnp.array(0.03, dtype=jnp.float32)
 
@@ -50,7 +48,9 @@ class SawyerSoccerEnvV3(SawyerXYZEnv):
         obj_high = as_f32([0.1, 0.7, 0.03])
         goal_low = as_f32([-0.1, 0.8, 0.0])
         goal_high = as_f32([0.1, 0.9, 0.0])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def get_obj_pos(self, data):
         return mjx_env.body_xpos(data, jnp.array(self._ball_body_id))
@@ -73,10 +73,18 @@ class SawyerSoccerEnvV3(SawyerXYZEnv):
         return self.reset_state_from_rand_vec(vec)
 
     def apply_reset_state(self, model, data, reset_state):
-        body_pos = model.body_pos.at[self._goal_body_id].set(reset_state["goal_body_pos"])
-        model = model.replace(body_pos=body_pos)
+        body_pos = model.body_pos.at[self._goal_body_id].set(
+            reset_state["goal_body_pos"]
+        )
+        # Meta-World also writes the goal into the goal site (model.site("goal").pos).
+        site_pos = model.site_pos.at[self._goal_site_id].set(reset_state["goal_pos"])
+        model = model.replace(body_pos=body_pos, site_pos=site_pos)
         data = set_free_joint_xyz(
-            data, self._obj_qposadr, self._obj_qveladr, reset_state["obj_init_pos"], ndim=3
+            data,
+            self._obj_qposadr,
+            self._obj_qveladr,
+            reset_state["obj_init_pos"],
+            ndim=3,
         )
         return model, data
 
@@ -87,19 +95,32 @@ class SawyerSoccerEnvV3(SawyerXYZEnv):
         target_to_obj = jnp.linalg.norm((obj - info["goal_pos"]) * scale)
         target_to_obj_init = jnp.linalg.norm((obj - info["obj_init_pos"]) * scale)
         in_place = reward_utils.tolerance(
-            target_to_obj, bounds=(0.0, self.TARGET_RADIUS), margin=target_to_obj_init, sigmoid="long_tail",
+            target_to_obj,
+            bounds=(0.0, self.TARGET_RADIUS),
+            margin=target_to_obj_init,
+            sigmoid="long_tail",
         )
         goal_line = info["goal_pos"][1] - 0.1
         offside = (obj[1] > goal_line) & (jnp.abs(obj[0] - info["goal_pos"][0]) > 0.10)
         in_place = jnp.where(
             offside,
-            jnp.clip(in_place - 2.0 * ((obj[1] - goal_line) / (1.0 - goal_line)), 0.0, 1.0),
+            jnp.clip(
+                in_place - 2.0 * ((obj[1] - goal_line) / (1.0 - goal_line)), 0.0, 1.0
+            ),
             in_place,
         )
         object_grasped = xz_plane_gripper_caging_reward(
-            data, action, obj, info["obj_init_pos"], info["init_tcp"],
-            info["init_left_pad"], info["init_right_pad"],
-            self._leftpad_body_id, self._rightpad_body_id, tcp, obj_radius=self.OBJ_RADIUS,
+            data,
+            action,
+            obj,
+            info["obj_init_pos"],
+            info["init_tcp"],
+            info["init_left_pad"],
+            info["init_right_pad"],
+            self._leftpad_body_id,
+            self._rightpad_body_id,
+            tcp,
+            obj_radius=self.OBJ_RADIUS,
         )
         reward = 3.0 * object_grasped + 6.5 * in_place
         reward = jnp.where(target_to_obj < self.TARGET_RADIUS, 10.0, reward)

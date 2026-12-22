@@ -36,7 +36,9 @@ def _sigmoids(x, value_at_1: float, sigmoid: SIGMOID_TYPE):
     if sigmoid == "cosine":
         scale = jnp.arccos(2 * value_at_1 - 1) / jnp.pi
         scaled_x = x * scale
-        return jnp.where(jnp.abs(scaled_x) < 1, (1 + jnp.cos(jnp.pi * scaled_x)) / 2, 0.0)
+        return jnp.where(
+            jnp.abs(scaled_x) < 1, (1 + jnp.cos(jnp.pi * scaled_x)) / 2, 0.0
+        )
     if sigmoid == "linear":
         scale = 1 - value_at_1
         scaled_x = x * scale

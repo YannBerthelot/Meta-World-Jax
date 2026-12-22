@@ -15,6 +15,7 @@ def float64():
     with jax.enable_x64(True):
         yield
 
+
 SIGMOIDS = [
     "gaussian",
     "hyperbolic",
@@ -39,11 +40,17 @@ def test_tolerance(sigmoid):
         if sigmoid in ("linear", "quadratic", "cosine") and margin == 0:
             continue
         expected = reference.tolerance(
-            x, bounds=bounds, margin=margin, sigmoid=sigmoid,
+            x,
+            bounds=bounds,
+            margin=margin,
+            sigmoid=sigmoid,
             value_at_margin=value_at_margin,
         )
         got = ours.tolerance(
-            x, bounds=bounds, margin=margin, sigmoid=sigmoid,
+            x,
+            bounds=bounds,
+            margin=margin,
+            sigmoid=sigmoid,
             value_at_margin=value_at_margin,
         )
         np.testing.assert_allclose(float(got), float(expected), atol=1e-12)
