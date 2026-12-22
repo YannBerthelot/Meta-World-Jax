@@ -1,6 +1,6 @@
 [project]
 name = "metaworld-mjx"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Meta-World's v3 tasks, with its own model files, stepped in JAX on MuJoCo Warp."
 readme = "README.md"
 license = "Apache-2.0"
