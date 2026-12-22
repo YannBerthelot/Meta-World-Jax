@@ -4,11 +4,9 @@
 Its 50 manipulation tasks, with its own model files, as jittable, vmappable
 `reset` and `step`, checked against Meta-World itself.
 
-> **Status: pre-release (0.1.0.dev0).** Checked on an NVIDIA L40S (commit
-> `973aff4`). Three tasks' expert returns differ from Meta-World's at 90%
-> (about 5 of 50 are expected by chance) and no cause is found: read
-> [docs/differences.md](docs/differences.md) before you report results from
-> this package.
+> **Status: 0.1.0.** Checked on an NVIDIA L40S (commit `310505f`) against
+> Meta-World 3.1.2 on all 50 tasks (below). Where the port differs from
+> Meta-World, and why: [docs/differences.md](docs/differences.md).
 
 |  |  |
 |---|---|

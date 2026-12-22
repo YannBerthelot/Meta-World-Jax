@@ -3,8 +3,8 @@ name: CI
 # Every pull request and push to main: lint, the default test tier (not the
 # slow one, which runs over all 50 tasks) on the oldest and the newest
 # supported Python, the README's example included (tests/test_readme.py),
-# and the build. The slow tier runs on a GPU (docs/checks.md) and on the
-# Release workflow.
+# the documentation site (mkdocs build --strict) and the build. The slow tier
+# runs on a GPU (docs/checks.md) and on the Release workflow.
 on:
   pull_request:
   push:
@@ -41,6 +41,14 @@ jobs:
       - uses: astral-sh/setup-uv@v10.3.0
       - run: uv sync --locked --group playground --python ${{ matrix.python }}
       - run: uv run --python ${{ matrix.python }} pytest
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.0
+      - run: uv sync --locked --only-group docs
+      - run: uv run --no-sync mkdocs build --strict
 
   build:
     runs-on: ubuntu-latest

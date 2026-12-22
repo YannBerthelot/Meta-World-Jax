@@ -1,0 +1,21 @@
+{#- The development version, built from main, says so on every page; an
+    earlier release says so in Material's outdated block, shown on every
+    version but the default one (latest). -#}
+{% extends "base.html" %}
+
+{% block announce %}
+  {% if config.extra.source_ref == "main" %}
+    This is the development version, built from main: it may describe changes
+    not released yet. To install it:
+    <code>pip install git+https://github.com/YannBerthelot/Meta-World-Jax.git</code>
+  {% endif %}
+{% endblock %}
+
+{% block outdated %}
+  {% if config.extra.source_ref != "main" %}
+    This is the documentation of an earlier release.
+    <a href="{{ '../' ~ base_url }}">
+      <strong>Read the latest release's documentation.</strong>
+    </a>
+  {% endif %}
+{% endblock %}

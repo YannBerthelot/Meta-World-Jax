@@ -1,0 +1,115 @@
+# Publishes the documentation site to GitHub Pages, one version per release
+# (mike): main as "dev" on every push, a release's X.Y aliased "latest" from
+# the Release workflow, and any tag by hand. Checking the site is the docs job
+# in ci.yml; this workflow only deploys. mike commits each version to the
+# gh-pages branch, and the publish job uploads that branch as the Pages
+# artifact.
+name: docs-deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The tag to build, e.g. v0.1.0.
+        required: true
+      version:
+        description: The site version it becomes, X.Y.
+        required: true
+      alias:
+        description: latest to make it the default version, else empty.
+        default: ""
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      alias:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  MIKE: mike==2.2.0
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.version || 'dev' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    # One deploy per version at a time; different versions retry their push.
+    concurrency:
+      group: docs-${{ inputs.version || 'dev' }}
+      cancel-in-progress: false
+    env:
+      MWMJX_DOCS_REF: ${{ inputs.ref || 'main' }}
+      VERSION: ${{ inputs.version || 'dev' }}
+      ALIAS: ${{ inputs.alias }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.3.0
+      # The docs group alone: mkdocstrings reads the source without importing it.
+      - run: uv sync --locked --only-group docs
+      - name: Commit the version to gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mike() { uv run --no-sync --with "$MIKE" mike "$@"; }
+          # Another version may push first: rebuild on the new head, three tries.
+          for attempt in 1 2 3; do
+            if git fetch -q origin gh-pages; then
+              git branch -f gh-pages origin/gh-pages
+            fi
+            mike deploy --update-aliases "$VERSION" $ALIAS
+            # The site's root opens latest; dev until a release is deployed.
+            if [ "$ALIAS" = latest ]; then
+              mike set-default latest
+            elif ! git cat-file -e gh-pages:index.html 2> /dev/null; then
+              mike set-default "$VERSION"
+            fi
+            git push origin gh-pages && exit 0
+            sleep 10
+          done
+          exit 1
+
+  publish:
+    name: Publish
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    # The newest gh-pages holds every version, so a newer run replaces a
+    # pending one; a publish in flight is never cancelled half done.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+      # One artifact name per attempt: deploy-pages refuses a run holding two
+      # artifacts of one name, which a re-run of this job would otherwise leave.
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

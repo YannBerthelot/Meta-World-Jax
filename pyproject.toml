@@ -35,6 +35,8 @@ dependencies = [
 playground = ["playground>=0.2.0,<1"]
 
 [project.urls]
+Documentation = "https://yannberthelot.github.io/Meta-World-Jax/"
+Repository = "https://github.com/YannBerthelot/Meta-World-Jax"
 Upstream = "https://pypi.org/project/MTCWorldMJX/0.4.0/"
 
 [dependency-groups]
@@ -47,6 +49,17 @@ dev = [
     "gymnasium>=1.4",
     "scipy>=1.10",
     "pytest>=8",
+    "ruff>=0.11",
+]
+# The documentation site (mkdocs.yml). mkdocstrings reads the docstrings from
+# the source without importing it, so the site builds without the runtime:
+# uv sync --only-group docs. It formats the API signatures with ruff, hence
+# ruff here too.
+docs = [
+    "mkdocs>=1.6,<2",
+    "mkdocs-material>=9.5,<10",
+    "mkdocstrings[python]>=0.26,<2",
+    "pymdown-extensions>=10,<11",
     "ruff>=0.11",
 ]
 # JAX on CUDA, for the checks on a GPU: uv sync --group cuda.

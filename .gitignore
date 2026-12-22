@@ -13,3 +13,4 @@ dist/
 # the working directory; untracked, it would make tools/checkout.py refuse
 # every later run from that checkout.
 MUJOCO_LOG.TXT
+site/
