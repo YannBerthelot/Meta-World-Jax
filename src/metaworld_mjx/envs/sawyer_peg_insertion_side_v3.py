@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import jax.numpy as jnp
-from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path

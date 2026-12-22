@@ -41,7 +41,7 @@ TASKS = [
 def metaworld_after_resets(task: str, episodes: int = 1):
     """Meta-World's model and data after each of ``episodes`` benchmark-style
     resets, with the reset vectors."""
-    import metaworld.env_dict as env_dict
+    from metaworld import env_dict
 
     env = env_dict.ALL_V3_ENVIRONMENTS[task]()
     env._partially_observable = False

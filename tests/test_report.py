@@ -207,7 +207,8 @@ def test_stored_rows_still_render(name):
     """Rows written before the margins existed (some without a commit) must
     still give a success line and a return line each. Catches a key the old
     rows lack, or a row dropped from either table."""
-    rows = [json.loads(line) for line in open(DATA / name)]
+    with open(DATA / name) as lines:
+        rows = [json.loads(line) for line in lines]
 
     text = report.same_policy(rows)
 

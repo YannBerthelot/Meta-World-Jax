@@ -27,7 +27,7 @@ TASKS = [
 
 
 def metaworld_goal_space(task: str):
-    import metaworld.env_dict as env_dict
+    from metaworld import env_dict
 
     env = env_dict.ALL_V3_ENVIRONMENTS[task]()
     return env.goal_space.low, env.goal_space.high
@@ -35,7 +35,7 @@ def metaworld_goal_space(task: str):
 
 def test_every_task_has_bounds():
     """Catches a task added or renamed without its goal bounds."""
-    import metaworld.env_dict as env_dict
+    from metaworld import env_dict
 
     assert sorted(GOAL_SPACES) == sorted(env_dict.ALL_V3_ENVIRONMENTS)
 

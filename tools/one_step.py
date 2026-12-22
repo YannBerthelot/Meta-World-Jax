@@ -37,8 +37,7 @@ SLICES = {
 
 
 def reference_states(task: str, episodes: int, steps: int, every: int, seed: int):
-    import metaworld.env_dict as env_dict
-    import metaworld.policies as policies
+    from metaworld import env_dict, policies
 
     env = env_dict.ALL_V3_ENVIRONMENTS[task]()
     env._partially_observable = False

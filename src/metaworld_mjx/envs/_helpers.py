@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
+
 import jax
 import jax.numpy as jnp
 import mujoco
@@ -615,7 +616,6 @@ def reach_reward(
         sigmoid="long_tail",
     )
     reward = 10.0 * in_place
-    success = (tcp_to_target <= target_radius).astype(jnp.float32)
     return reward, tcp_to_target, in_place
 
 

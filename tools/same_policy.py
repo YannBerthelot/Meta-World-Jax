@@ -142,8 +142,7 @@ def metaworld_side(
 ) -> dict:
     """after_reset(env) -> obs, if given, runs after each reset (tools/fp_floor.py);
     record, if given, gets the episodes' success, returns and reset vectors."""
-    import metaworld.env_dict as env_dict
-    import metaworld.policies as policies
+    from metaworld import env_dict, policies
 
     env = env_dict.ALL_V3_ENVIRONMENTS[task]()
     # As set_task does: the observation bounds are a cached property, built
@@ -183,7 +182,7 @@ def mjx_side(
 ) -> dict:
     """rand_vecs, if given: the episodes' reset vectors (Meta-World's, for a
     paired run); record, if given, gets the episodes' success and returns."""
-    import metaworld.policies as policies
+    from metaworld import policies
 
     from metaworld_mjx import make
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig

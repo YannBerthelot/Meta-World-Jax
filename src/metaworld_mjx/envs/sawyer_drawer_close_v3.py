@@ -10,7 +10,11 @@ from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
-from metaworld_mjx.envs._helpers import as_f32, sample_obj_only_rand_vec, set_state_forward
+from metaworld_mjx.envs._helpers import (
+    as_f32,
+    sample_obj_only_rand_vec,
+    set_state_forward,
+)
 from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
 from metaworld_mjx.utils import reward as reward_utils
 

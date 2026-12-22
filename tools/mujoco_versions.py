@@ -31,8 +31,8 @@ from same_policy import metaworld_side, newcombe
 
 
 def run(arguments: argparse.Namespace) -> None:
-    import metaworld.env_dict as env_dict
     import mujoco
+    from metaworld import env_dict
 
     tasks = arguments.task or list(env_dict.ALL_V3_ENVIRONMENTS)
     commit = committed()  # before the run: a refusal costs nothing

@@ -142,7 +142,6 @@ class SawyerPushBackEnvV3(_PushXYResetMixin, SawyerXYZEnv):
             sigmoid="long_tail",
         )
 
-        gripper_closed = jnp.clip(action[-1], 0.0, 1.0)
         caging = reward_utils.hamacher_product(y_caging, x_z_caging)
         gripping = jnp.where(caging > 0.95, y_gripping, 0.0)
         return (caging + gripping) / 2.0

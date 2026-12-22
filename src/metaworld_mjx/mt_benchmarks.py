@@ -7,7 +7,7 @@ from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Literal, Type
+from typing import Literal
 
 import jax
 import jax.numpy as jnp
@@ -17,7 +17,7 @@ from metaworld_mjx import mjx_env
 from metaworld_mjx.env_dict import ENV_CLS_MAP, make
 from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
 
-EnvDict = OrderedDict[str, Type[SawyerXYZEnv]]
+EnvDict = OrderedDict[str, type[SawyerXYZEnv]]
 TaskSelect = Literal["random", "pseudorandom"]
 
 # MuJoCo Warp gives all the worlds stepped at once one buffer of naconmax contact
@@ -40,8 +40,8 @@ def vector_env_naconmax(num_envs: int, base: int = 2000) -> int:
         return base
     return max(base, num_envs * _NACONMAX_PER_LANE)
 
-_MT_OVERRIDE = dict(partially_observable=False)
-_ML_OVERRIDE = dict(partially_observable=True)
+_MT_OVERRIDE = {"partially_observable": False}
+_ML_OVERRIDE = {"partially_observable": True}
 
 MT10_ENV_NAMES = (
     "reach-v3",
@@ -993,8 +993,6 @@ make_ml_envs_test = partial(
 )
 
 __all__ = [
-    "Benchmark",
-    "CustomML",
     "ML1",
     "ML10",
     "ML25",
@@ -1003,6 +1001,8 @@ __all__ = [
     "MT10",
     "MT25",
     "MT50",
+    "Benchmark",
+    "CustomML",
     "Task",
     "VectorEnv",
     "make_env_for_task",

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import jax
 import jax.numpy as jnp
 from mujoco import mjx
@@ -129,7 +127,7 @@ class SawyerPlateSlideEnvV3(_SawyerPlateSlideBase):
     def compute_reward(self, data, action, info):
         del action
         tcp_opened = self._gripper_opening(data)
-        obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
+        _obj, _tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
             data, info, tcp_opened
         )
         reward = 8.0 * reward_utils.hamacher_product(object_grasped, in_place)
@@ -166,7 +164,7 @@ class SawyerPlateSlideBackEnvV3(_SawyerPlateSlideBase):
     def compute_reward(self, data, action, info):
         del action
         tcp_opened = self._gripper_opening(data)
-        obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
+        _obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
             data, info, tcp_opened, subtract_target_radius=True
         )
         reward = 1.5 * object_grasped
@@ -201,7 +199,7 @@ class SawyerPlateSlideSideEnvV3(_SawyerPlateSlideBase):
     def compute_reward(self, data, action, info):
         del action
         tcp_opened = self._gripper_opening(data)
-        obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
+        _obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
             data, info, tcp_opened, subtract_target_radius=True
         )
         reward = 1.5 * object_grasped
@@ -245,7 +243,7 @@ class SawyerPlateSlideBackSideEnvV3(_SawyerPlateSlideBase):
     def compute_reward(self, data, action, info):
         del action
         tcp_opened = self._gripper_opening(data)
-        obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
+        _obj, tcp, tcp_opened, obj_to_target, in_place, object_grasped, tcp_to_obj = self._plate_reward(
             data, info, tcp_opened, subtract_target_radius=True
         )
         reward = 1.5 * object_grasped

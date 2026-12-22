@@ -172,10 +172,12 @@ def same_policy(rows: list[dict]) -> str:
     if near_zero:
         lines += [
             "",
-            "Absolute: Meta-World's mean return is under 1% of the most an"
-            " episode can earn (10 a step), so a percentage of it would swing on"
-            " a few reward units; the difference is in return units and no"
-            " margin applies.",
+            (
+                "Absolute: Meta-World's mean return is under 1% of the most an"
+                " episode can earn (10 a step), so a percentage of it would swing on"
+                " a few reward units; the difference is in return units and no"
+                " margin applies."
+            ),
         ]
     return "\n".join(lines)
 
@@ -208,7 +210,8 @@ def drift(rows: list[dict]) -> str:
 
 def main() -> None:
     for path in sys.argv[1:]:
-        rows = [json.loads(line) for line in open(path)]
+        with open(path) as lines:
+            rows = [json.loads(line) for line in lines]
         print(f"<!-- {path} -->")
         if "first_object_step_above" in rows[0]:
             print(drift(rows))

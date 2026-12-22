@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import jax
 import jax.numpy as jnp
 
 from metaworld_mjx.envs._coffee_base import _CoffeeMugManipulationEnvBase

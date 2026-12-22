@@ -73,7 +73,7 @@ class SawyerNutAssemblyEnvV3(SawyerXYZEnv):
         goal_vec = jax.random.uniform(subkey, shape=low.shape, minval=low, maxval=high)
 
         def cond_fn(carry):
-            vec, key = carry
+            vec, _key = carry
             too_close = jnp.linalg.norm(vec[:2] - vec[-3:-1]) < 0.1
             return too_close
 

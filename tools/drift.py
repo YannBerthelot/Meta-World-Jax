@@ -93,8 +93,7 @@ def summarise(gaps: dict[str, np.ndarray]) -> dict:
 def metaworld_rollouts(
     task: str, actions_from: str, episodes: int, steps: int, seed: int
 ) -> list[dict]:
-    import metaworld.env_dict as env_dict
-    import metaworld.policies as policies
+    from metaworld import env_dict, policies
 
     env = env_dict.ALL_V3_ENVIRONMENTS[task]()
     env._partially_observable = False
@@ -210,10 +209,11 @@ def main() -> None:
     }
     done = set()
     if arguments.out and os.path.exists(arguments.out):
-        for line in open(arguments.out):
-            row = json.loads(line)
-            if all(row.get(k) == v for k, v in run.items()):
-                done.add((row["task"], row["actions"]))
+        with open(arguments.out) as lines:
+            for line in lines:
+                row = json.loads(line)
+                if all(row.get(k) == v for k, v in run.items()):
+                    done.add((row["task"], row["actions"]))
     for task in arguments.tasks:
         todo = [a for a in arguments.actions if (task, a) not in done]
         if not todo:

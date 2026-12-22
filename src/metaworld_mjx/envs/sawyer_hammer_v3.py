@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import jax
 import jax.numpy as jnp
 from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
-from metaworld_mjx.envs._helpers import as_f32, pack_interleaved_obj_obs, set_free_joint_xyz
+from metaworld_mjx.envs._helpers import (
+    as_f32,
+    pack_interleaved_obj_obs,
+    set_free_joint_xyz,
+)
 from metaworld_mjx.envs.sawyer_xyz import (
-    CURR_OBS_DIM,
     OBS_OBJ_MAX_LEN,
     SawyerXYZConfig,
     SawyerXYZEnv,

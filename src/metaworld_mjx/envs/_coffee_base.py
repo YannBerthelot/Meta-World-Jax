@@ -11,13 +11,11 @@ from mujoco import mjx
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
 from metaworld_mjx.envs._helpers import (
-    as_f32,
     geom_quat_xyzw,
     sample_hstack_rand_vec,
-    sample_obj_only_rand_vec,
     set_coffee_mug_pos,
 )
-from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
+from metaworld_mjx.envs.sawyer_xyz import SawyerXYZEnv
 
 
 class _CoffeeEnvBase(SawyerXYZEnv):
