@@ -285,7 +285,9 @@ def calibrate_hand_settle_offset(
     return jnp.asarray(c_value - warp_value, dtype=jnp.float32)
 
 
-def set_slide_joint_xy(data: mjx.Data, qposadr: int, qveladr: int, xy: jax.Array) -> mjx.Data:
+def set_slide_joint_xy(
+    data: mjx.Data, qposadr: int, qveladr: int, xy: jax.Array
+) -> mjx.Data:
     """Set a 2D slide joint and zero its velocities."""
     qpos = data.qpos.at[qposadr : qposadr + 2].set(xy[:2])
     qvel = data.qvel.at[qveladr : qveladr + 2].set(0.0)
@@ -363,7 +365,9 @@ def button_press_reward_v2(
     tcp_to_obj_init = jnp.linalg.norm(obj - init_tcp)
     obj_to_target = jnp.abs(target_y - obj[1])
 
-    tcp_closed = jnp.maximum(tcp_opened, 0.0) if tcp_closed_from_open else 1.0 - tcp_opened
+    tcp_closed = (
+        jnp.maximum(tcp_opened, 0.0) if tcp_closed_from_open else 1.0 - tcp_opened
+    )
     near_button = reward_utils.tolerance(
         tcp_to_obj,
         bounds=near_bounds,
@@ -491,7 +495,9 @@ def set_coffee_mug_pos(
     """Set coffee mug free-joint XYZ matching MetaWorld ``_set_obj_xyz``."""
     qpos = data.qpos.at[qposadr : qposadr + 3].set(pos[:3])
     if init_qpos is not None:
-        qpos = qpos.at[qposadr + 3 : qposadr + 7].set(init_qpos[qposadr + 3 : qposadr + 7])
+        qpos = qpos.at[qposadr + 3 : qposadr + 7].set(
+            init_qpos[qposadr + 3 : qposadr + 7]
+        )
     qvel = data.qvel.at[0:6].set(0.0)
     qvel = qvel.at[9:15].set(0.0)
     return data.replace(qpos=qpos, qvel=qvel)

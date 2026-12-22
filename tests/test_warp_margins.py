@@ -305,4 +305,3 @@ def test_searched_contact_points_as_in_c(contacts, name):
     assert np.mean(counts_agree) >= 0.9
     assert np.mean(warp_near_c) >= NEAR_FRACTION[name]
     assert np.mean(c_near_warp) >= NEAR_FRACTION[name]
-

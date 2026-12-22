@@ -21,7 +21,9 @@ class SawyerCoffeePullEnvV3(_CoffeeMugManipulationEnvBase):
         obj_high = as_f32([0.05, 0.75, 0.001])
         goal_low = as_f32([-0.1, 0.55, -0.001])
         goal_high = as_f32([0.1, 0.65, 0.001])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def _machine_pos(
         self,

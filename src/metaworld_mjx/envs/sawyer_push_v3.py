@@ -49,11 +49,15 @@ class _PushXYResetMixin:
         obj_init_pos, goal_pos = push_xy_positions_from_rand_vec(
             reset_state["rand_vec"], obj_z=obj_z
         )
-        return model, data, {
-            **reset_state,
-            "obj_init_pos": obj_init_pos,
-            "goal_pos": goal_pos,
-        }
+        return (
+            model,
+            data,
+            {
+                **reset_state,
+                "obj_init_pos": obj_init_pos,
+                "goal_pos": goal_pos,
+            },
+        )
 
     def finalize_reset(
         self,
@@ -109,7 +113,9 @@ class SawyerPushEnvV3(_PushXYResetMixin, SawyerXYZEnv):
         obj_high = as_f32([0.1, 0.7, 0.02])
         goal_low = as_f32([-0.1, 0.8, 0.01])
         goal_high = as_f32([0.1, 0.9, 0.02])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def _obj_reset_z(self, data: mjx.Data) -> jax.Array:
         return mjx_env.geom_xpos(data, jnp.array([self._obj_geom_id]))[0, 2]

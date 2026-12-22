@@ -45,7 +45,9 @@ class SawyerPushBackEnvV3(_PushXYResetMixin, SawyerXYZEnv):
         obj_high = as_f32([0.1, 0.85, 0.02])
         goal_low = as_f32([-0.1, 0.6, 0.0199])
         goal_high = as_f32([0.1, 0.7, 0.0201])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def _obj_reset_z(self, data: mjx.Data) -> jax.Array:
         return data.geom_xpos[self._obj_geom_id, 2]

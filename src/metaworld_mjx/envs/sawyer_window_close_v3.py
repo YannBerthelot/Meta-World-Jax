@@ -94,7 +94,9 @@ class SawyerWindowCloseEnvV3(SawyerXYZEnv):
         window_handle_pos_init = data.site_xpos[self._handle_site_id] + jnp.array(
             [0.2, 0.0, 0.0], dtype=jnp.float32
         )
-        data = set_slide_joint(data, self._slide_qposadr, self._slide_qveladr, jnp.float32(0.2))
+        data = set_slide_joint(
+            data, self._slide_qposadr, self._slide_qveladr, jnp.float32(0.2)
+        )
         reset_state = {
             **reset_state,
             "window_handle_pos_init": window_handle_pos_init,

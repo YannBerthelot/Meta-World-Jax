@@ -47,7 +47,9 @@ def rounded_reset(env) -> np.ndarray:
 
 def welch(a: dict, b: dict, z: float = 1.645) -> tuple[float, float]:
     """90% interval of b's mean return minus a's, relative to a's mean."""
-    se = math.sqrt(a["return_std"] ** 2 / a["episodes"] + b["return_std"] ** 2 / b["episodes"])
+    se = math.sqrt(
+        a["return_std"] ** 2 / a["episodes"] + b["return_std"] ** 2 / b["episodes"]
+    )
     d = b["return_mean"] - a["return_mean"]
     return (d - z * se) / a["return_mean"], (d + z * se) / a["return_mean"]
 
@@ -65,19 +67,35 @@ def main() -> None:
         start = time.time()
         plain_record, rounded_record = {}, {}
         plain = metaworld_side(
-            task, arguments.episodes, arguments.steps, arguments.seed, record=plain_record
+            task,
+            arguments.episodes,
+            arguments.steps,
+            arguments.seed,
+            record=plain_record,
         )
         rounded = metaworld_side(
-            task, arguments.episodes, arguments.steps, arguments.seed, rounded_reset,
+            task,
+            arguments.episodes,
+            arguments.steps,
+            arguments.seed,
+            rounded_reset,
             record=rounded_record,
         )
         low, high = newcombe(
-            plain["successes"], plain["episodes"], rounded["successes"], rounded["episodes"]
+            plain["successes"],
+            plain["episodes"],
+            rounded["successes"],
+            rounded["episodes"],
         )
         rlow, rhigh = welch(plain, rounded)
         row = {
-            "task": task, "commit": commit, **_environment(), "steps": arguments.steps,
-            "seed": arguments.seed, "float64": plain, "float32_reset": rounded,
+            "task": task,
+            "commit": commit,
+            **_environment(),
+            "steps": arguments.steps,
+            "seed": arguments.seed,
+            "float64": plain,
+            "float32_reset": rounded,
             "success_diff_ci90": [round(low, 4), round(high, 4)],
             "return_diff_ci90": [round(rlow, 4), round(rhigh, 4)],
             # Episode by episode (same reset vectors): what the rounding moves.

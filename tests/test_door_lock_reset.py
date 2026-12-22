@@ -45,6 +45,9 @@ def test_hand_starts_where_metaworlds_door_stops_it(task):
     port = port_env(task)
     keys = jax.random.split(jax.random.key(0), len(draws))
     state = jax.jit(jax.vmap(port.reset))(keys, jnp.asarray(vecs))
-    for port_side, metaworld in ((state.info["init_tcp"], tcp), (state.obs[:, :3], obs[:, :3])):
+    for port_side, metaworld in (
+        (state.info["init_tcp"], tcp),
+        (state.obs[:, :3], obs[:, :3]),
+    ):
         gap = np.max(np.abs(np.asarray(port_side) - metaworld), axis=1)
         assert np.median(gap) < 2.5e-3 and gap.max() < 1e-2, gap

@@ -67,15 +67,21 @@ def main() -> None:
         off, f_off = run(task, True, a.episodes, a.steps, a.seed)
         same = int(np.sum(np.abs(off - on) < 1e-9))
         row = {
-            "task": task, "episodes": a.episodes, "steps": a.steps, "seed": a.seed,
-            "return_islands": float(on.mean()), "return_no_islands": float(off.mean()),
+            "task": task,
+            "episodes": a.episodes,
+            "steps": a.steps,
+            "seed": a.seed,
+            "return_islands": float(on.mean()),
+            "return_no_islands": float(off.mean()),
             "successes_islands": int(np.isfinite(f_on).sum()),
             "successes_no_islands": int(np.isfinite(f_off).sum()),
             "median_steps_islands": float(np.nanmedian(f_on)),
             "median_steps_no_islands": float(np.nanmedian(f_off)),
             "bit_identical_episodes": same,
-            "mujoco": mujoco.__version__, "metaworld_version": version("metaworld"),
-            "python": platform.python_version(), "host": socket.gethostname(),
+            "mujoco": mujoco.__version__,
+            "metaworld_version": version("metaworld"),
+            "python": platform.python_version(),
+            "host": socket.gethostname(),
             "commit": commit,
         }
         print(

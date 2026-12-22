@@ -56,6 +56,7 @@ class SawyerPegUnplugSideEnvV3(SawyerXYZEnv):
 
     def sample_reset_state(self, rng):
         import jax
+
         low, high = self.random_reset_bounds()
         vec = jax.random.uniform(rng, shape=low.shape, minval=low, maxval=high)
         return self.reset_state_from_rand_vec(vec)
@@ -85,13 +86,23 @@ class SawyerPegUnplugSideEnvV3(SawyerXYZEnv):
         obj_to_target = jnp.linalg.norm(obj - target)
         tcp_to_obj = jnp.linalg.norm(obj - tcp)
         object_grasped = self._gripper_caging_reward(
-            data, action, obj, info["obj_init_pos"], info["init_tcp"],
-            obj_radius=0.025, pad_success_thresh=0.05, object_reach_radius=0.01, xz_thresh=0.005,
-            desired_gripper_effort=0.8, high_density=True,
+            data,
+            action,
+            obj,
+            info["obj_init_pos"],
+            info["init_tcp"],
+            obj_radius=0.025,
+            pad_success_thresh=0.05,
+            object_reach_radius=0.01,
+            xz_thresh=0.005,
+            desired_gripper_effort=0.8,
+            high_density=True,
         )
         in_place = reward_utils.tolerance(
-            obj_to_target, bounds=(0.0, 0.05),
-            margin=jnp.linalg.norm(info["obj_init_pos"] - target), sigmoid="long_tail",
+            obj_to_target,
+            bounds=(0.0, 0.05),
+            margin=jnp.linalg.norm(info["obj_init_pos"] - target),
+            sigmoid="long_tail",
         )
         grasp_success = (tcp_opened > 0.5) & (obj[0] - info["obj_init_pos"][0] > 0.015)
         reward = 2.0 * object_grasped

@@ -86,8 +86,12 @@ def return_comparison(row: dict) -> dict:
     interval = welch(a, b)
     reachable = MAX_REWARD * row.get("steps", DEFAULT_STEPS)
     near_zero = abs(a["return_mean"]) < NEAR_ZERO * reachable
-    out = {"unit": "return" if near_zero else "%", "interval": None,
-           "verdict": None, "episodes_needed": None}
+    out = {
+        "unit": "return" if near_zero else "%",
+        "interval": None,
+        "verdict": None,
+        "episodes_needed": None,
+    }
     if interval is not None:
         scale = 1.0 if near_zero else 100 / abs(a["return_mean"])
         out["interval"] = tuple(scale * x for x in interval)
@@ -201,7 +205,8 @@ def drift(rows: list[dict]) -> str:
         cells = [f"{g['median']:.0e} ({g['max']:.0e})" if g else "" for g in gaps]
         f = r["first_object_step_above"]
         lines.append(
-            f"| {r['task']} | {r['actions']} | " + " | ".join(cells)
+            f"| {r['task']} | {r['actions']} | "
+            + " | ".join(cells)
             + f" | {first(f['1mm'])} | {first(f['1cm'])}"
             f" | {r['successes']['metaworld']} / {r['successes']['mjx']} of {r['episodes']} |"
         )

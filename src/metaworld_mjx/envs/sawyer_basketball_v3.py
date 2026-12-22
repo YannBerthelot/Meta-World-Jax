@@ -47,7 +47,9 @@ class SawyerBasketballEnvV3(SawyerXYZEnv):
         obj_high = as_f32([0.1, 0.7, 0.0301])
         goal_low = as_f32([-0.1, 0.85, 0.0])
         goal_high = as_f32([0.1, 0.9, 0.0])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def get_obj_pos(self, data: mjx.Data) -> jax.Array:
         return mjx_env.body_xpos(data, jnp.array(self._bsktball_body_id))
@@ -94,7 +96,11 @@ class SawyerBasketballEnvV3(SawyerXYZEnv):
         goal_pos = mjx_env.site_xpos(data, jnp.array(self._goal_site_id))
         site_pos = model.site_pos.at[self._goal_site_id].set(goal_pos)
         model = model.replace(site_pos=site_pos)
-        return model, data, {**reset_state, "goal_pos": goal_pos, "skip_final_forward": True}
+        return (
+            model,
+            data,
+            {**reset_state, "goal_pos": goal_pos, "skip_final_forward": True},
+        )
 
     def compute_reward(
         self,

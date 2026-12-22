@@ -40,11 +40,15 @@ def run(env) -> str:
         return state.data.qpos, state.data.qvel
 
     qpos, qvel = jax.block_until_ready(rollout(keys, actions))
-    return hashlib.sha256(np.asarray(qpos).tobytes() + np.asarray(qvel).tobytes()).hexdigest()
+    return hashlib.sha256(
+        np.asarray(qpos).tobytes() + np.asarray(qvel).tobytes()
+    ).hexdigest()
 
 
 def test_deterministic_runs_repeat_bitwise():
     """Catches the flag not reaching MuJoCo Warp (or a Warp release that
     ignores it): push-v3's two runs then differ in their final state."""
-    env = make("push-v3", config=SawyerXYZConfig(deterministic=True, naconmax=96 * WORLDS))
+    env = make(
+        "push-v3", config=SawyerXYZConfig(deterministic=True, naconmax=96 * WORLDS)
+    )
     assert run(env) == run(env)

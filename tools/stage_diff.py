@@ -57,8 +57,15 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 STATE_FIELDS = (
-    "qpos", "qvel", "act", "ctrl", "mocap_pos", "mocap_quat",
-    "qacc_warmstart", "qfrc_applied", "xfrc_applied",
+    "qpos",
+    "qvel",
+    "act",
+    "ctrl",
+    "mocap_pos",
+    "mocap_quat",
+    "qacc_warmstart",
+    "qfrc_applied",
+    "xfrc_applied",
 )
 # Read by Warp's make_constraint (the Jdot v of weld and connect rows). Warp
 # 4.1's fwd_position computes them first when such rows exist
@@ -77,9 +84,26 @@ CONTACT_ABSOLUTE = {"contact.pos": 1e-5, "contact.dist": 1e-5, "contact.normal":
 CONTACT_PARAMS = ("includemargin", "friction", "solref", "solimp", "dim")
 # C MuJoCo 4.1's mjContact fields (3.10's H went; adhesion and surfacevel came).
 CONTACT_FIELDS = (
-    "adhesion", "dim", "dist", "efc_address", "elem", "exclude", "flex", "frame",
-    "friction", "geom", "geom1", "geom2", "includemargin", "mu", "pos", "solimp",
-    "solref", "solreffriction", "surfacevel", "vert",
+    "adhesion",
+    "dim",
+    "dist",
+    "efc_address",
+    "elem",
+    "exclude",
+    "flex",
+    "frame",
+    "friction",
+    "geom",
+    "geom1",
+    "geom2",
+    "includemargin",
+    "mu",
+    "pos",
+    "solimp",
+    "solref",
+    "solreffriction",
+    "surfacevel",
+    "vert",
 )
 # A row is never judged finer than 1e-2 of its field's largest scale, so
 # RELATIVE of that (1e-7): float32's resolution when rows share operands.
@@ -92,12 +116,18 @@ CONTACT_TYPES = (
 # Which object a field's first axis indexes, to name the worst element.
 FIELD_OBJECT = {
     **dict.fromkeys(
-        ("xpos", "xmat", "xipos", "ximat", "subtree_com", "cinert", "crb", "cvel"), "body"),
+        ("xpos", "xmat", "xipos", "ximat", "subtree_com", "cinert", "crb", "cvel"),
+        "body",
+    ),
     **dict.fromkeys(("xanchor", "xaxis"), "joint"),
     **dict.fromkeys(("geom_xpos", "geom_xmat"), "geom"),
     **dict.fromkeys(("site_xpos", "site_xmat"), "site"),
-    **dict.fromkeys(("actuator_length", "actuator_velocity", "actuator_force"), "actuator"),
-    "qpos": "qpos", "M": "M", "actuator_moment": "moment",
+    **dict.fromkeys(
+        ("actuator_length", "actuator_velocity", "actuator_force"), "actuator"
+    ),
+    "qpos": "qpos",
+    "M": "M",
+    "actuator_moment": "moment",
 }
 
 
@@ -138,6 +168,7 @@ def _warp_calls(*names):
         for name in names:
             module, function = name.split(".")
             getattr(getattr(W, module), function)(m, d)
+
     return run
 
 
@@ -145,40 +176,97 @@ def _warp_calls(*names):
 # MuJoCo Warp's step (forward.py: fwd_position with factorize=False, ...), in
 # their own order, split where both can be compared.
 STAGES = (
-    Stage("kinematics", (mujoco.mj_kinematics,), _warp_calls("smooth.kinematics"),
-          ("xpos", "xmat", "xipos", "ximat", "xanchor", "xaxis",
-           "geom_xpos", "geom_xmat", "site_xpos", "site_xmat")),
-    Stage("com_pos", (mujoco.mj_comPos, mujoco.mj_camlight, mujoco.mj_flex, mujoco.mj_tendon),
-          _warp_calls("smooth.com_pos", "smooth.camlight", "smooth.flex", "smooth.tendon"),
-          ("subtree_com", "cinert", "cdof")),
-    Stage("inertia", (mujoco.mj_makeM, mujoco.mj_factorM),
-          _warp_calls("smooth.crb", "smooth.tendon_armature"), ("crb", "M")),
-    Stage("collision", (mujoco.mj_collision,), _warp_calls("collision_driver.collision"),
-          contacts=True),
-    Stage("constraint", (mujoco.mj_makeConstraint, mujoco.mj_island, mujoco.mj_projectConstraint),
-          _make_constraint, rows=("J", "pos", "margin", "D", "frictionloss")),
-    Stage("transmission", (mujoco.mj_transmission,), _warp_calls("smooth.transmission"),
-          ("actuator_length", "actuator_moment")),
-    Stage("velocity", (mujoco.mj_fwdVelocity,), _warp_calls("forward.fwd_velocity"),
-          ("actuator_velocity", "cvel", "cdof_dot", "qfrc_bias", "qfrc_passive"),
-          # Rows' velocity and reference acceleration: C's mj_referenceConstraint
-          # here, after mj_comVel (its weld and connect rows subtract Jdot v);
-          # Warp's make_constraint, with the cvel and cdof_dot its data holds
-          # (the state's own, as Warp 4.1's fwd_position: _make_constraint).
-          rows=("vel", "aref"), prepare=_make_constraint),
-    Stage("actuation", (mujoco.mj_fwdActuation,), _warp_calls("forward.fwd_actuation"),
-          ("actuator_force", "qfrc_actuator")),
-    Stage("acceleration", (mujoco.mj_fwdAcceleration,),
-          lambda W, m, d: W.forward.fwd_acceleration(m, d, factorize=True),
-          ("qfrc_smooth", "qacc_smooth")),
+    Stage(
+        "kinematics",
+        (mujoco.mj_kinematics,),
+        _warp_calls("smooth.kinematics"),
+        (
+            "xpos",
+            "xmat",
+            "xipos",
+            "ximat",
+            "xanchor",
+            "xaxis",
+            "geom_xpos",
+            "geom_xmat",
+            "site_xpos",
+            "site_xmat",
+        ),
+    ),
+    Stage(
+        "com_pos",
+        (mujoco.mj_comPos, mujoco.mj_camlight, mujoco.mj_flex, mujoco.mj_tendon),
+        _warp_calls(
+            "smooth.com_pos", "smooth.camlight", "smooth.flex", "smooth.tendon"
+        ),
+        ("subtree_com", "cinert", "cdof"),
+    ),
+    Stage(
+        "inertia",
+        (mujoco.mj_makeM, mujoco.mj_factorM),
+        _warp_calls("smooth.crb", "smooth.tendon_armature"),
+        ("crb", "M"),
+    ),
+    Stage(
+        "collision",
+        (mujoco.mj_collision,),
+        _warp_calls("collision_driver.collision"),
+        contacts=True,
+    ),
+    Stage(
+        "constraint",
+        (mujoco.mj_makeConstraint, mujoco.mj_island, mujoco.mj_projectConstraint),
+        _make_constraint,
+        rows=("J", "pos", "margin", "D", "frictionloss"),
+    ),
+    Stage(
+        "transmission",
+        (mujoco.mj_transmission,),
+        _warp_calls("smooth.transmission"),
+        ("actuator_length", "actuator_moment"),
+    ),
+    Stage(
+        "velocity",
+        (mujoco.mj_fwdVelocity,),
+        _warp_calls("forward.fwd_velocity"),
+        ("actuator_velocity", "cvel", "cdof_dot", "qfrc_bias", "qfrc_passive"),
+        # Rows' velocity and reference acceleration: C's mj_referenceConstraint
+        # here, after mj_comVel (its weld and connect rows subtract Jdot v);
+        # Warp's make_constraint, with the cvel and cdof_dot its data holds
+        # (the state's own, as Warp 4.1's fwd_position: _make_constraint).
+        rows=("vel", "aref"),
+        prepare=_make_constraint,
+    ),
+    Stage(
+        "actuation",
+        (mujoco.mj_fwdActuation,),
+        _warp_calls("forward.fwd_actuation"),
+        ("actuator_force", "qfrc_actuator"),
+    ),
+    Stage(
+        "acceleration",
+        (mujoco.mj_fwdAcceleration,),
+        lambda W, m, d: W.forward.fwd_acceleration(m, d, factorize=True),
+        ("qfrc_smooth", "qacc_smooth"),
+    ),
     # The solver by Newton's objective at its qacc (_inertial). Not row by row:
     # C's solver per island copies efc_force back but leaves efc_state stale.
-    Stage("solver", (mujoco.mj_fwdConstraint,), _warp_calls("solver.solve"), ("qacc",),
-          prepare=_before_solver),
+    Stage(
+        "solver",
+        (mujoco.mj_fwdConstraint,),
+        _warp_calls("solver.solve"),
+        ("qacc",),
+        prepare=_before_solver,
+    ),
     # Warp's Euler step solves (M + h D) qacc' = M qacc with M qacc from its
     # solver's workspace (efc.Ma), as C's mj_Euler with mj_mulM.
-    Stage("integrate", (mujoco.mj_Euler,), _warp_calls("forward.euler"), ("qpos", "qvel"),
-          prepare=lambda W, m, d: W.support.mul_m(m, d, d.efc.Ma, d.qacc)),
+    Stage(
+        "integrate",
+        (mujoco.mj_Euler,),
+        _warp_calls("forward.euler"),
+        ("qpos", "qvel"),
+        prepare=lambda W, m, d: W.support.mul_m(m, d, d.efc.Ma, d.qacc),
+    ),
 )
 
 
@@ -204,18 +292,30 @@ def warp_modules(device: str = "cpu"):
     wp.config.quiet = True
     wp.set_device(device)
     return argparse.Namespace(
-        collision_driver=collision_driver, constraint=constraint, forward=forward,
-        io=io, island=island, smooth=smooth, solver=solver, support=support, types=types,
+        collision_driver=collision_driver,
+        constraint=constraint,
+        forward=forward,
+        io=io,
+        island=island,
+        smooth=smooth,
+        solver=solver,
+        support=support,
+        types=types,
         patches=patches,
     )
 
 
 # -- naming -------------------------------------------------------------------
 
+
 def _name(model, kind: str, i: int) -> str:
-    obj = {"body": mujoco.mjtObj.mjOBJ_BODY, "joint": mujoco.mjtObj.mjOBJ_JOINT,
-           "geom": mujoco.mjtObj.mjOBJ_GEOM, "site": mujoco.mjtObj.mjOBJ_SITE,
-           "actuator": mujoco.mjtObj.mjOBJ_ACTUATOR}
+    obj = {
+        "body": mujoco.mjtObj.mjOBJ_BODY,
+        "joint": mujoco.mjtObj.mjOBJ_JOINT,
+        "geom": mujoco.mjtObj.mjOBJ_GEOM,
+        "site": mujoco.mjtObj.mjOBJ_SITE,
+        "actuator": mujoco.mjtObj.mjOBJ_ACTUATOR,
+    }
     if kind == "dof":
         return f"{_name(model, 'joint', int(model.dof_jntid[i]))}/dof{i}"
     if kind == "qpos":
@@ -235,6 +335,7 @@ def _pair_name(model, pair) -> str:
 
 
 # -- matching -----------------------------------------------------------------
+
 
 def _pairs(d) -> dict[tuple[int, int], list[int]]:
     """Active contacts by geom pair. C also lists contacts it excludes
@@ -290,7 +391,9 @@ def _row_index(d, contact_key) -> dict[tuple, int]:
     out, seen = {}, collections.Counter()
     for row in range(d.nefc):
         kind, ident = int(d.efc_type[row]), int(d.efc_id[row])
-        base = ("contact", contact_key(ident)) if kind in CONTACT_TYPES else (kind, ident)
+        base = (
+            ("contact", contact_key(ident)) if kind in CONTACT_TYPES else (kind, ident)
+        )
         out[base + (seen[base],)] = row
         seen[base] += 1
     return out
@@ -325,6 +428,7 @@ def match_rows(ref, other, contacts: dict[int, int]):
 
 # -- comparison ---------------------------------------------------------------
 
+
 @dataclasses.dataclass
 class Quantity:
     gap: np.ndarray  # one per ref element, contact or row; nan where unmatched
@@ -347,7 +451,10 @@ def _cost(model, d, qacc) -> float:
     jar = _efc(d, "J", model.nv) @ qacc - d.efc_aref[: d.nefc]
     cost = np.zeros((1, 1))  # MuJoCo 4's binding: jar (nefc, 1), cost (1, 1)
     mujoco.mj_constraintUpdate(model, scratch, jar.reshape(-1, 1), cost)
-    return 0.5 * (_mul_m(model, d, qacc) - d.qfrc_smooth) @ (qacc - d.qacc_smooth) + cost[0, 0]
+    return (
+        0.5 * (_mul_m(model, d, qacc) - d.qfrc_smooth) @ (qacc - d.qacc_smooth)
+        + cost[0, 0]
+    )
 
 
 def _inertial(model, ref, other, field):
@@ -378,8 +485,11 @@ def compare(stage: Stage, model, ref, other):
     for field in stage.fields:
         if INERTIAL.get(stage.name) == field:
             gap, scale, power = _inertial(model, ref, other, field)
-            label = (lambda k, f=field: f"{f}:{_name(model, 'dof', k)}") if gap.size > 1 \
+            label = (
+                (lambda k, f=field: f"{f}:{_name(model, 'dof', k)}")
+                if gap.size > 1
                 else (lambda k: "Newton's objective")
+            )
             out[field] = Quantity(gap, scale, label, power)
             continue
         a, b = np.asarray(getattr(ref, field)), np.asarray(getattr(other, field))
@@ -398,12 +508,18 @@ def compare(stage: Stage, model, ref, other):
     if stage.contacts or stage.rows:
         contacts, pair_counts = match_contacts(ref, other)
     if stage.contacts:
-        counts.update({("contact", _pair_name(model, p)): (*c, _depths(ref, other, p))
-                       for p, c in pair_counts.items()})
+        counts.update(
+            {
+                ("contact", _pair_name(model, p)): (*c, _depths(ref, other, p))
+                for p, c in pair_counts.items()
+            }
+        )
         out.update(_contact_gaps(model, ref, other, contacts))
     if stage.rows:
         rows, row_counts = match_rows(ref, other, contacts)
-        counts.update({("row", _group_name(model, ref, k)): c for k, c in row_counts.items()})
+        counts.update(
+            {("row", _group_name(model, ref, k)): c for k, c in row_counts.items()}
+        )
         out.update(_row_gaps(stage, model, ref, other, rows))
     return out, counts
 
@@ -420,7 +536,11 @@ def _depths(ref, other, pair) -> dict:
 
 def _object(model, d, kind, k):
     if kind == "moment":
-        return _name(model, "actuator", int(np.searchsorted(d.moment_rowadr, k, side="right") - 1))
+        return _name(
+            model,
+            "actuator",
+            int(np.searchsorted(d.moment_rowadr, k, side="right") - 1),
+        )
     return _name(model, kind, k)
 
 
@@ -430,25 +550,41 @@ def _scale(a, b) -> float:
 
 def _contact_gaps(model, ref, other, contacts):
     n = ref.ncon
-    gaps = {q: np.full(n, np.nan) for q in ("contact.pos", "contact.dist", "contact.normal",
-                                           *(f"contact.{p}" for p in CONTACT_PARAMS))}
+    gaps = {
+        q: np.full(n, np.nan)
+        for q in (
+            "contact.pos",
+            "contact.dist",
+            "contact.normal",
+            *(f"contact.{p}" for p in CONTACT_PARAMS),
+        )
+    }
     for i, j in contacts.items():
         c, w = ref.contact, other.contact
         gaps["contact.pos"][i] = np.max(np.abs(w.pos[j] - c.pos[i]))
         gaps["contact.dist"][i] = abs(w.dist[j] - c.dist[i])
         gaps["contact.normal"][i] = np.max(
-            np.abs(_sign(other, j) * w.frame[j][:3] - _sign(ref, i) * c.frame[i][:3]))
+            np.abs(_sign(other, j) * w.frame[j][:3] - _sign(ref, i) * c.frame[i][:3])
+        )
         for p in CONTACT_PARAMS:
-            gaps[f"contact.{p}"][i] = np.max(np.abs(
-                np.asarray(getattr(w, p)[j], float) - np.asarray(getattr(c, p)[i], float)))
+            gaps[f"contact.{p}"][i] = np.max(
+                np.abs(
+                    np.asarray(getattr(w, p)[j], float)
+                    - np.asarray(getattr(c, p)[i], float)
+                )
+            )
 
     def label(i):
         pair = tuple(sorted(int(g) for g in ref.contact.geom[i]))
         return f"{_pair_name(model, pair)}#{_pairs(ref)[pair].index(i)}"
 
-    scale = {f"contact.{p}": _scale(np.asarray(getattr(ref.contact, p), float),
-                                    np.asarray(getattr(other.contact, p), float))
-             for p in CONTACT_PARAMS}
+    scale = {
+        f"contact.{p}": _scale(
+            np.asarray(getattr(ref.contact, p), float),
+            np.asarray(getattr(other.contact, p), float),
+        )
+        for p in CONTACT_PARAMS
+    }
     return {q: Quantity(g, scale.get(q, 0.0), label) for q, g in gaps.items()}
 
 
@@ -478,11 +614,15 @@ def _row_gaps(stage, model, ref, other, rows):
             if weights is not None and f in ("J", "vel", "aref", "force"):
                 expected = weights @ np.stack([mine[f][s] for s in sources])
             gaps[f"efc.{f}"][r] = np.max(np.abs(theirs[f][o] - expected))
-    labels = {r: f"{_group_name(model, ref, key[:-1])} row {key[-1]}"
-              for r, (*_, key) in rows.items()}
+    labels = {
+        r: f"{_group_name(model, ref, key[:-1])} row {key[-1]}"
+        for r, (*_, key) in rows.items()
+    }
     scale = {f: _row_scale(model, ref, f) for f in stage.rows}
-    return {q: Quantity(g, scale[q[4:]], lambda r: labels.get(r, f"row {r}"))
-            for q, g in gaps.items()}
+    return {
+        q: Quantity(g, scale[q[4:]], lambda r: labels.get(r, f"row {r}"))
+        for q, g in gaps.items()
+    }
 
 
 def _row_scale(model, d, field):
@@ -524,24 +664,40 @@ def judge(stage, model, ref, other, moved):
     floors, floor_counts = compare(stage, model, ref, moved)
     worst, worst_ratio = None, 0.0
     for (what, name), (n_ref, n_other, *depths) in counts.items():
-        if floor_counts.get((what, name), (n_ref, n_ref))[1] == n_ref:  # C keeps its count
-            return {"stage": stage.name, "quantity": f"{what}.count", "object": name,
-                    "count": [n_ref, n_other], **(depths[0] if depths else {})}
+        if (
+            floor_counts.get((what, name), (n_ref, n_ref))[1] == n_ref
+        ):  # C keeps its count
+            return {
+                "stage": stage.name,
+                "quantity": f"{what}.count",
+                "object": name,
+                "count": [n_ref, n_other],
+                **(depths[0] if depths else {}),
+            }
     for q, g in gaps.items():
         floor = np.where(np.isnan(floors[q].gap), np.inf, floors[q].gap)
-        tol = (FLOOR_FACTOR**g.power * floor + RELATIVE**g.power * g.scale
-               + CONTACT_ABSOLUTE.get(q, 0.0))
+        tol = (
+            FLOOR_FACTOR**g.power * floor
+            + RELATIVE**g.power * g.scale
+            + CONTACT_ABSOLUTE.get(q, 0.0)
+        )
         with np.errstate(invalid="ignore", divide="ignore"):
             ratio = np.where(np.isnan(g.gap) | (g.gap == 0), 0.0, g.gap / tol)
         if ratio.size and ratio.max() > max(worst_ratio, 1.0):
             k = int(np.argmax(ratio))
             worst_ratio = float(ratio[k])
-            worst = {"stage": stage.name, "quantity": q, "object": g.label(k),
-                     "gap": float(g.gap[k]), "tol": float(tol[k])}
+            worst = {
+                "stage": stage.name,
+                "quantity": q,
+                "object": g.label(k),
+                "gap": float(g.gap[k]),
+                "tol": float(tol[k]),
+            }
     return worst
 
 
 # -- runs ---------------------------------------------------------------------
+
 
 def state_data(model, state):
     """A fresh MjData of ``model`` holding ``state`` (STATE_FIELDS, LAGGED_FIELDS)."""
@@ -557,9 +713,16 @@ def stage_diff(models, W, port, warp_model, state, rng, naconmax=2000, njmax=100
     ``models``: C's models, {"metaworld": ..., "same-model": ...} (from
     c_model); ``port``: the model ``warp_model`` was put from; ``state``:
     STATE_FIELDS, already rounded to float32."""
-    moved = {f: v * (1 + PERTURBATION * rng.choice((-1.0, 1.0), np.shape(v)))
-             if f in STATE_FIELDS else v for f, v in state.items()}
-    runs = {name: (m, state_data(m, state), state_data(m, moved)) for name, m in models.items()}
+    moved = {
+        f: v * (1 + PERTURBATION * rng.choice((-1.0, 1.0), np.shape(v)))
+        if f in STATE_FIELDS
+        else v
+        for f, v in state.items()
+    }
+    runs = {
+        name: (m, state_data(m, state), state_data(m, moved))
+        for name, m in models.items()
+    }
     warp = W.io.put_data(port, state_data(port, state), naconmax=naconmax, njmax=njmax)
     chained, isolated = mujoco.MjData(port), mujoco.MjData(port)
     out = {name: [] for name in (*models, "isolated")}
@@ -597,7 +760,11 @@ def c_model(model, native_ccd: bool = True):
     out = copy.copy(model)
     for name in dir(out):
         value = getattr(out, name)
-        if isinstance(value, np.ndarray) and value.dtype == np.float64 and value.flags.writeable:
+        if (
+            isinstance(value, np.ndarray)
+            and value.dtype == np.float64
+            and value.flags.writeable
+        ):
             value[...] = value.astype(np.float32)
     for name in ("timestep", "impratio", "tolerance", "ls_tolerance", "ccd_tolerance"):
         setattr(out.opt, name, float(np.float32(getattr(out.opt, name))))
@@ -613,11 +780,15 @@ def port_model(metaworld_model, xml_path):
     Meta-World's reset moved."""
     from metaworld_mjx import mjx_env
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
+
     config = SawyerXYZConfig()
     zero_geom_margins = config.zero_geom_margins
     model = mjx_env.load_mj_model(
-        str(xml_path), timestep=config.sim_dt, solver_iterations=config.solver_iterations,
-        ls_iterations=config.ls_iterations, zero_geom_margins=zero_geom_margins,
+        str(xml_path),
+        timestep=config.sim_dt,
+        solver_iterations=config.solver_iterations,
+        ls_iterations=config.ls_iterations,
+        zero_geom_margins=zero_geom_margins,
     )
     SawyerXYZEnv._reset_mocap_welds(model)
     model.body_pos[:] = metaworld_model.body_pos
@@ -648,9 +819,16 @@ def metaworld_states(task, episodes, steps, every, seed):
                 if k == 0:
                     mujoco.mj_fwdPosition(env.model, now)
                     mujoco.mj_fwdVelocity(env.model, now)
-                samples.append({"t": due[1], "substep": k, "state": {
-                    f: np.float32(getattr(now, f)).astype(np.float64)
-                    for f in STATE_FIELDS + LAGGED_FIELDS}})
+                samples.append(
+                    {
+                        "t": due[1],
+                        "substep": k,
+                        "state": {
+                            f: np.float32(getattr(now, f)).astype(np.float64)
+                            for f in STATE_FIELDS + LAGGED_FIELDS
+                        },
+                    }
+                )
             mujoco.mj_step(env.model, env.data)
         mujoco.mj_rnePostConstraint(env.model, env.data)
 
@@ -677,8 +855,10 @@ def summarise(results):
     out = {}
     for name in results[0][1]:
         first = collections.Counter()
-        stages = {s.name: {"departs": 0, "quantities": collections.Counter(), "worst": None}
-                  for s in STAGES}
+        stages = {
+            s.name: {"departs": 0, "quantities": collections.Counter(), "worst": None}
+            for s in STAGES
+        }
         objects, missing = collections.Counter(), collections.Counter()
         for where, per_stage in results:
             departures = [d for d in per_stage[name] if d]
@@ -694,8 +874,12 @@ def summarise(results):
                     missing[_count_class(d)] += 1
                 if _rank(d) > _rank(entry["worst"]):
                     entry["worst"] = {**d, **where}
-        out[name] = {"first": dict(first), "first_objects": dict(objects.most_common(8)),
-                     "contact_counts": dict(missing.most_common(12)), "stages": stages}
+        out[name] = {
+            "first": dict(first),
+            "first_objects": dict(objects.most_common(8)),
+            "contact_counts": dict(missing.most_common(12)),
+            "stages": stages,
+        }
     return out
 
 
@@ -706,8 +890,11 @@ def _count_class(d) -> str:
     5 cm part's rim) or deeper."""
     c_more = d["count"][0] > d["count"][1]
     dist = d["dist"] if c_more else d["other_dist"]
-    depth = ("margin" if max(dist) > 0 else "shallow" if min(dist) > -1e-4 else "deep") \
-        if dist else "none"
+    depth = (
+        ("margin" if max(dist) > 0 else "shallow" if min(dist) > -1e-4 else "deep")
+        if dist
+        else "none"
+    )
     return f"{d['object']}: {'C' if c_more else 'Warp'} more, {depth}"
 
 
@@ -740,25 +927,54 @@ def main() -> None:
     start, results = time.time(), []
     rng = np.random.default_rng(arguments.seed)
     episodes = metaworld_states(
-        arguments.task, arguments.episodes, arguments.steps, arguments.every, arguments.seed)
+        arguments.task,
+        arguments.episodes,
+        arguments.steps,
+        arguments.every,
+        arguments.seed,
+    )
     for episode, (mw_model, samples) in enumerate(episodes):
         port = port_model(mw_model, xml)
         warp_model = W.io.put_model(port)
         models = {"metaworld": c_model(mw_model), "same-model": c_model(port)}
         for sample in samples:
             per_stage = stage_diff(models, W, port, warp_model, sample["state"], rng)
-            results.append(({"episode": episode, "t": sample["t"], "substep": sample["substep"]},
-                            per_stage))
+            results.append(
+                (
+                    {
+                        "episode": episode,
+                        "t": sample["t"],
+                        "substep": sample["substep"],
+                    },
+                    per_stage,
+                )
+            )
     summary = summarise(results)
-    row = {"task": arguments.task, "commit": commit, **_environment(),
-           "warp_device": arguments.device, "warp_patches": W.patches, "states": len(results),
-           "episodes": arguments.episodes, "steps": arguments.steps, "every": arguments.every,
-           "seed": arguments.seed, "seconds": round(time.time() - start, 1),
-           "tolerance": {"perturbation": PERTURBATION, "floor_factor": FLOOR_FACTOR,
-                         "relative": RELATIVE, **CONTACT_ABSOLUTE},
-           "comparisons": summary}
+    row = {
+        "task": arguments.task,
+        "commit": commit,
+        **_environment(),
+        "warp_device": arguments.device,
+        "warp_patches": W.patches,
+        "states": len(results),
+        "episodes": arguments.episodes,
+        "steps": arguments.steps,
+        "every": arguments.every,
+        "seed": arguments.seed,
+        "seconds": round(time.time() - start, 1),
+        "tolerance": {
+            "perturbation": PERTURBATION,
+            "floor_factor": FLOOR_FACTOR,
+            "relative": RELATIVE,
+            **CONTACT_ABSOLUTE,
+        },
+        "comparisons": summary,
+    }
     for name, s in summary.items():
-        print(f"{arguments.task:26s} {name:10s} first departing stage {s['first']}", flush=True)
+        print(
+            f"{arguments.task:26s} {name:10s} first departing stage {s['first']}",
+            flush=True,
+        )
     if arguments.out:
         with open(arguments.out, "a") as handle:
             handle.write(json.dumps(row) + "\n")

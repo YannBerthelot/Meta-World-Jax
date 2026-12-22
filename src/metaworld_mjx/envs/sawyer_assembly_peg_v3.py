@@ -48,7 +48,9 @@ class SawyerNutAssemblyEnvV3(SawyerXYZEnv):
         obj_high = jnp.array([0.0, 0.6, 0.02], dtype=jnp.float32)
         goal_low = jnp.array([-0.1, 0.75, 0.1], dtype=jnp.float32)
         goal_high = jnp.array([0.1, 0.85, 0.1], dtype=jnp.float32)
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def get_obj_pos(self, data: mjx.Data) -> jax.Array:
         return mjx_env.site_xpos(data, jnp.array(self._roundnut_site_id))

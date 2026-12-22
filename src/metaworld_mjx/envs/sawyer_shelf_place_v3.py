@@ -45,7 +45,9 @@ class SawyerShelfPlaceEnvV3(SawyerXYZEnv):
         obj_high = as_f32([0.1, 0.6, 0.021])
         goal_low = as_f32([-0.1, 0.8, 0.299])
         goal_high = as_f32([0.1, 0.9, 0.301])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def get_obj_pos(self, data):
         return mjx_env.body_xpos(data, jnp.array(self._obj_body_id))
@@ -76,7 +78,11 @@ class SawyerShelfPlaceEnvV3(SawyerXYZEnv):
         body_pos = model.body_pos.at[self._shelf_body_id].set(reset_state["shelf_pos"])
         model = model.replace(body_pos=body_pos)
         data = set_free_joint_xyz(
-            data, self._obj_qposadr, self._obj_qveladr, reset_state["obj_init_pos"], ndim=3
+            data,
+            self._obj_qposadr,
+            self._obj_qveladr,
+            reset_state["obj_init_pos"],
+            ndim=3,
         )
         return model, data
 
@@ -91,12 +97,21 @@ class SawyerShelfPlaceEnvV3(SawyerXYZEnv):
         target = info["goal_pos"]
         obj_to_target = jnp.linalg.norm(obj - target)
         in_place = reward_utils.tolerance(
-            obj_to_target, bounds=(0.0, self.TARGET_RADIUS),
-            margin=jnp.linalg.norm(info["obj_init_pos"] - target), sigmoid="long_tail",
+            obj_to_target,
+            bounds=(0.0, self.TARGET_RADIUS),
+            margin=jnp.linalg.norm(info["obj_init_pos"] - target),
+            sigmoid="long_tail",
         )
         object_grasped = self._gripper_caging_reward(
-            data, action, obj, info["obj_init_pos"], info["init_tcp"],
-            obj_radius=0.02, pad_success_thresh=0.05, object_reach_radius=0.01, xz_thresh=0.01,
+            data,
+            action,
+            obj,
+            info["obj_init_pos"],
+            info["init_tcp"],
+            obj_radius=0.02,
+            pad_success_thresh=0.05,
+            object_reach_radius=0.01,
+            xz_thresh=0.01,
         )
         reward = reward_utils.hamacher_product(object_grasped, in_place)
         below_shelf_top = (0.0 < obj[2]) & (obj[2] < 0.24)
@@ -105,7 +120,9 @@ class SawyerShelfPlaceEnvV3(SawyerXYZEnv):
         in_front = (front_edge < obj[1]) & (obj[1] < target[1])
         # MetaWorld discounts in_place while the block is pressed against the shelf front.
         z_scaling = jnp.clip((0.24 - obj[2]) / 0.24, 0.0, 1.0)
-        y_scaling = jnp.clip((obj[1] - front_edge) / (3.0 * self.TARGET_RADIUS), 0.0, 1.0)
+        y_scaling = jnp.clip(
+            (obj[1] - front_edge) / (3.0 * self.TARGET_RADIUS), 0.0, 1.0
+        )
         bound_loss = reward_utils.hamacher_product(y_scaling, z_scaling)
         in_place = jnp.where(
             below_shelf_top & in_x_band & in_front,
@@ -114,7 +131,11 @@ class SawyerShelfPlaceEnvV3(SawyerXYZEnv):
         )
         behind = below_shelf_top & in_x_band & (obj[1] > target[1])
         in_place = jnp.where(behind, 0.0, in_place)
-        near = (jnp.linalg.norm(obj - tcp) < 0.025) & (tcp_opened > 0) & (obj[2] - 0.01 > info["obj_init_pos"][2])
+        near = (
+            (jnp.linalg.norm(obj - tcp) < 0.025)
+            & (tcp_opened > 0)
+            & (obj[2] - 0.01 > info["obj_init_pos"][2])
+        )
         reward = jnp.where(near, reward + 1.0 + 5.0 * in_place, reward)
         reward = jnp.where(obj_to_target < self.TARGET_RADIUS, 10.0, reward)
         tcp_to_obj = jnp.linalg.norm(obj - tcp)

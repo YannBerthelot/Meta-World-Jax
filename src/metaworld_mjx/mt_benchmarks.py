@@ -40,6 +40,7 @@ def vector_env_naconmax(num_envs: int, base: int = 2000) -> int:
         return base
     return max(base, num_envs * _NACONMAX_PER_LANE)
 
+
 _MT_OVERRIDE = {"partially_observable": False}
 _ML_OVERRIDE = {"partially_observable": True}
 
@@ -279,7 +280,9 @@ def make_env_for_task(
     **config_overrides,
 ) -> SawyerXYZEnv:
     """Construct an environment configured for a benchmark task."""
-    return make(task.env_name, config=_config_for_task(task, config, **config_overrides))
+    return make(
+        task.env_name, config=_config_for_task(task, config, **config_overrides)
+    )
 
 
 def reset_for_task(
@@ -421,14 +424,20 @@ class VectorEnv:
         self.terminate_on_success = terminate_on_success
         self.autoreset = autoreset
 
-        self.rand_vecs = None if rand_vecs is None else jnp.asarray(rand_vecs, dtype=jnp.float32)
+        self.rand_vecs = (
+            None if rand_vecs is None else jnp.asarray(rand_vecs, dtype=jnp.float32)
+        )
         self.n_tasks = 0 if self.rand_vecs is None else int(self.rand_vecs.shape[0])
         self.sample_tasks_on_reset = task_select == "random" and self.n_tasks > 0
 
         self._config = (
-            replace(config, partially_observable=partially_observable, **config_overrides)
+            replace(
+                config, partially_observable=partially_observable, **config_overrides
+            )
             if config is not None
-            else SawyerXYZConfig(partially_observable=partially_observable, **config_overrides)
+            else SawyerXYZConfig(
+                partially_observable=partially_observable, **config_overrides
+            )
         )
         # The task resets are computed together, as many worlds as tasks.
         worlds = max(num_envs, self.n_tasks)
@@ -551,7 +560,9 @@ class VectorEnv:
         )
         info = {**nxt.info, **start_info, **drawn}
         return nxt.replace(
-            model=jax.tree_util.tree_map(restart, starts["model"], nxt.model, one.model),
+            model=jax.tree_util.tree_map(
+                restart, starts["model"], nxt.model, one.model
+            ),
             data=jax.tree_util.tree_map(restart, starts["data"], nxt.data, one.data),
             obs=restart(starts["obs"], nxt.obs, one.obs),
             info=info,
@@ -578,6 +589,7 @@ def rollout(
     ``policy(obs, key) -> actions`` of shape ``(num_envs, action_dim)``.
     Returns the final state and stacked per-step ``reward``/``done``.
     """
+
     def body(carry, step_key):
         state = carry
         actions = policy(state.obs, step_key)

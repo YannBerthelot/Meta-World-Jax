@@ -108,7 +108,9 @@ def initial_values(env) -> dict:
         "init_tcp": env.init_tcp,
     }
     values |= {key: getattr(env, name, None) for key, name in EXTRAS.items()}
-    return {k: np.array(v, dtype=np.float64) for k, v in values.items() if v is not None}
+    return {
+        k: np.array(v, dtype=np.float64) for k, v in values.items() if v is not None
+    }
 
 
 def expert_episode(env, task: str, steps: int, every: int):
@@ -121,9 +123,16 @@ def expert_episode(env, task: str, steps: int, every: int):
         action = np.asarray(policy.get_action(obs), dtype=np.float64)
         if t % every == 0:
             d = env.data
-            bases.append({"t": t, "qpos": d.qpos.copy(), "qvel": d.qvel.copy(),
-                              "warm": d.qacc_warmstart.copy(), "action": action,
-                              "prev_obs": env._prev_obs.copy()})
+            bases.append(
+                {
+                    "t": t,
+                    "qpos": d.qpos.copy(),
+                    "qvel": d.qvel.copy(),
+                    "warm": d.qacc_warmstart.copy(),
+                    "action": action,
+                    "prev_obs": env._prev_obs.copy(),
+                }
+            )
         obs, *_ = env.step(action)
         if values is None:  # bin-picking sets its margin at the first reward
             values = initial_values(env)
@@ -134,15 +143,25 @@ def metaworld_eval(env, state: dict, values: dict):
     """Meta-World's observation, reward and info at a state, as its step
     computes them (the reward reads the clipped observation)."""
     d = env.data
-    d.qpos[:], d.qvel[:], d.qacc_warmstart[:] = state["qpos"], state["qvel"], state["warm"]
+    d.qpos[:], d.qvel[:], d.qacc_warmstart[:] = (
+        state["qpos"],
+        state["qvel"],
+        state["warm"],
+    )
     mujoco.mj_forward(env.model, d)
     for key, name in EXTRAS.items():
         if key in values:
-            setattr(env, name, values[key].copy() if values[key].ndim else float(values[key]))
+            setattr(
+                env,
+                name,
+                values[key].copy() if values[key].ndim else float(values[key]),
+            )
     env._prev_obs = state["prev_obs"].copy()
     obs = env._get_obs()
     space = env.sawyer_observation_space
-    reward, info = env.evaluate_state(np.clip(obs, space.low, space.high), state["action"])
+    reward, info = env.evaluate_state(
+        np.clip(obs, space.low, space.high), state["action"]
+    )
     out = {"obs": obs, "reward": float(reward)}
     out |= {k: float(info[k]) for k in FLAGS + TERMS}
     return out, physics(d)
@@ -152,7 +171,10 @@ def physics(d) -> dict:
     """What the port's task code reads of the physics, from C MuJoCo."""
     arrays = {k: getattr(d, k).copy() for k in Data.ARRAYS}
     arrays["efc__force"], arrays["efc__type"], arrays["efc__id"] = (
-        d.efc_force.copy(), d.efc_type.copy(), d.efc_id.copy())
+        d.efc_force.copy(),
+        d.efc_type.copy(),
+        d.efc_id.copy(),
+    )
     arrays["contact__geom"] = d.contact.geom.copy()
     arrays["contact__efc_address"] = d.contact.efc_address.copy()[:, None]
     return arrays
@@ -163,6 +185,7 @@ def physics(d) -> dict:
 @dataclasses.dataclass
 class Impl:
     """The MuJoCo Warp fields the port's contact test reads."""
+
     efc__force: jax.Array
     efc__type: jax.Array
     efc__id: jax.Array
@@ -175,8 +198,21 @@ class Impl:
 @dataclasses.dataclass
 class Data:
     """Stands in for ``mjx.Data`` in the task code: C MuJoCo's arrays."""
-    ARRAYS = ("qpos", "qvel", "xpos", "xquat", "xmat", "site_xpos", "site_xmat",
-              "geom_xpos", "geom_xmat", "mocap_pos", "mocap_quat", "ctrl")
+
+    ARRAYS = (
+        "qpos",
+        "qvel",
+        "xpos",
+        "xquat",
+        "xmat",
+        "site_xpos",
+        "site_xmat",
+        "geom_xpos",
+        "geom_xmat",
+        "mocap_pos",
+        "mocap_quat",
+        "ctrl",
+    )
     qpos: jax.Array
     qvel: jax.Array
     xpos: jax.Array
@@ -207,11 +243,31 @@ def batch_data(rows: list[dict], size: int) -> Data:
 
     impl = Impl(
         efc__force=jnp.asarray(np.stack([pad(r["efc__force"], ne, 0.0) for r in rows])),
-        efc__type=jnp.asarray(np.stack([pad(r["efc__type"].astype(np.int32), ne, -1) for r in rows])),
-        efc__id=jnp.asarray(np.stack([pad(r["efc__id"].astype(np.int32), ne, 0) for r in rows])),
+        efc__type=jnp.asarray(
+            np.stack([pad(r["efc__type"].astype(np.int32), ne, -1) for r in rows])
+        ),
+        efc__id=jnp.asarray(
+            np.stack([pad(r["efc__id"].astype(np.int32), ne, 0) for r in rows])
+        ),
         nefc=jnp.asarray([len(r["efc__force"]) for r in rows]),
-        contact__geom=jnp.asarray(np.stack([pad(r["contact__geom"].astype(np.int32), nc, -1).reshape(nc, 2) for r in rows])),
-        contact__efc_address=jnp.asarray(np.stack([pad(r["contact__efc_address"].astype(np.int32), nc, -1).reshape(nc, 1) for r in rows])),
+        contact__geom=jnp.asarray(
+            np.stack(
+                [
+                    pad(r["contact__geom"].astype(np.int32), nc, -1).reshape(nc, 2)
+                    for r in rows
+                ]
+            )
+        ),
+        contact__efc_address=jnp.asarray(
+            np.stack(
+                [
+                    pad(r["contact__efc_address"].astype(np.int32), nc, -1).reshape(
+                        nc, 1
+                    )
+                    for r in rows
+                ]
+            )
+        ),
     )
     arrays = {k: jnp.asarray(np.stack([r[k] for r in rows])) for k in Data.ARRAYS}
     return Data(**arrays, _impl=impl)
@@ -223,8 +279,13 @@ def port_evaluator(env):
     left, right = env._leftpad_body_id, env._rightpad_body_id
 
     def one(data, action, prev_obs, values):
-        info = dict(values, prev_obs=prev_obs, path_length=jnp.array(1),
-                    init_left_pad=data.xpos[left], init_right_pad=data.xpos[right])
+        info = dict(
+            values,
+            prev_obs=prev_obs,
+            path_length=jnp.array(1),
+            init_left_pad=data.xpos[left],
+            init_right_pad=data.xpos[right],
+        )
         obs = env._get_obs(data, prev_obs, values["goal_pos"])
         reward, metrics = env.compute_reward(data, action, info)
         return {"obs": obs, "reward": reward} | {k: metrics[k] for k in FLAGS + TERMS}
@@ -236,9 +297,12 @@ def port_evaluator(env):
         size = _bucket(n)
         pad = lambda xs: np.stack(xs + [xs[-1]] * (size - n))
         with jax.enable_x64(True):
-            out = batched(batch_data(rows, size), jnp.asarray(pad([s["action"] for s in states])),
-                          jnp.asarray(pad([s["prev_obs"] for s in states])),
-                          {k: jnp.asarray(v) for k, v in values.items()})
+            out = batched(
+                batch_data(rows, size),
+                jnp.asarray(pad([s["action"] for s in states])),
+                jnp.asarray(pad([s["prev_obs"] for s in states])),
+                {k: jnp.asarray(v) for k, v in values.items()},
+            )
             out = {k: np.asarray(v, np.float64) for k, v in out.items()}
         return [{k: v[i] for k, v in out.items()} for i in range(n)]
 
@@ -255,8 +319,15 @@ def _bucket(n: int) -> int:
 def object_joints(model):
     """(qpos address, width, kind) of every joint after the arm's nine."""
     width = {0: 7, 1: 4, 2: 1, 3: 1}
-    return [(int(model.jnt_qposadr[j]), width[int(model.jnt_type[j])], int(model.jnt_type[j]))
-            for j in range(model.njnt) if model.jnt_qposadr[j] >= 9]
+    return [
+        (
+            int(model.jnt_qposadr[j]),
+            width[int(model.jnt_type[j])],
+            int(model.jnt_type[j]),
+        )
+        for j in range(model.njnt)
+        if model.jnt_qposadr[j] >= 9
+    ]
 
 
 def segments(env, bases, values, rng):
@@ -272,7 +343,9 @@ def segments(env, bases, values, rng):
         for adr, w, kind in object_joints(model):
             solved[adr : adr + w] = bases[-1]["qpos"][adr : adr + w]
             if kind == 0:
-                moved[adr : adr + 3] += rng.uniform([-0.06, -0.06, -0.02], [0.06, 0.06, 0.12])
+                moved[adr : adr + 3] += rng.uniform(
+                    [-0.06, -0.06, -0.02], [0.06, 0.06, 0.12]
+                )
                 onto[adr : adr + 3] = values["goal_pos"] + rng.uniform(-0.01, 0.01, 3)
             elif kind in (2, 3):  # a slide or hinge: anywhere in its range
                 j = int(np.flatnonzero(model.jnt_qposadr == adr)[0])
@@ -281,7 +354,9 @@ def segments(env, bases, values, rng):
         ends |= {"solved": solved, "moved": moved, "onto_goal": onto}
         closed = a["qpos"].copy()
         for k, (lo, hi) in enumerate(fingers):
-            closed[7 + k] = lo if abs(a["qpos"][7 + k] - lo) > abs(a["qpos"][7 + k] - hi) else hi
+            closed[7 + k] = (
+                lo if abs(a["qpos"][7 + k] - lo) > abs(a["qpos"][7 + k] - hi) else hi
+            )
         ends["fingers"] = closed
         arm = a["qpos"].copy()
         arm[:9] = bases[rng.integers(len(bases))]["qpos"][:9]
@@ -298,8 +373,12 @@ def segments(env, bases, values, rng):
 def at(seg, lam: float) -> dict:
     """The state (joints and action) a fraction lam along a segment."""
     _, a, b, action = seg
-    return dict(a, qpos=(1 - lam) * a["qpos"] + lam * b,
-                action=(1 - lam) * a["action"] + lam * action, lam=float(lam))
+    return dict(
+        a,
+        qpos=(1 - lam) * a["qpos"] + lam * b,
+        action=(1 - lam) * a["action"] + lam * action,
+        lam=float(lam),
+    )
 
 
 def normalise(env, state):
@@ -315,7 +394,11 @@ def differing(m: dict, p: dict) -> list[str]:
     """The outputs on which Meta-World (m) and the port (p) disagree at a
     state: a flag on the other side of 0.5, or a value beyond tolerance."""
     bad = [k for k in FLAGS if (m[k] > 0.5) != (p[k] > 0.5)]
-    bad += [k for k in ("reward",) + FLAGS + TERMS if k not in bad and abs(m[k] - p[k]) > VALUE_TOL]
+    bad += [
+        k
+        for k in ("reward",) + FLAGS + TERMS
+        if k not in bad and abs(m[k] - p[k]) > VALUE_TOL
+    ]
     return bad + (["obs"] if np.max(np.abs(m["obs"] - p["obs"])) > OBS_TOL else [])
 
 
@@ -343,9 +426,22 @@ def find_edges(evaluate, points, outs, iterations=40, cap=None):
             return brackets[:cap]
         return brackets
 
-    brackets = capped([(c, points[i][0], points[i][1], points[i + 1][1], outs[i][c], outs[i + 1][c])
-                       for i in range(len(points) - 1) if points[i][0] == points[i + 1][0]
-                       for c in outs[i] if changed(c, outs[i][c], outs[i + 1][c])])
+    brackets = capped(
+        [
+            (
+                c,
+                points[i][0],
+                points[i][1],
+                points[i + 1][1],
+                outs[i][c],
+                outs[i + 1][c],
+            )
+            for i in range(len(points) - 1)
+            if points[i][0] == points[i + 1][0]
+            for c in outs[i]
+            if changed(c, outs[i][c], outs[i + 1][c])
+        ]
+    )
     for _ in range(iterations):
         if not brackets:
             break
@@ -369,8 +465,16 @@ def port_env(task: str):
     return make(task, config=SawyerXYZConfig(partially_observable=False))
 
 
-def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed: int,
-               port=None, max_brackets=MAX_BRACKETS) -> dict:
+def trace_task(
+    task: str,
+    episodes: int,
+    steps: int,
+    every: int,
+    grid: int,
+    seed: int,
+    port=None,
+    max_brackets=MAX_BRACKETS,
+) -> dict:
     """Both sides' task code over one task's states; ``port`` replaces the
     port's environment (a test plants faults in it). ``brackets_dropped``
     counts the brackets either side's bisection dropped past
@@ -390,45 +494,81 @@ def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed
         segs = segments(env, bases, values, rng)
         n_segments += len(segs)
         # A segment's length: its largest joint motion (or the effort's 2).
-        scale = [float(max(np.max(np.abs(b - a["qpos"])), np.max(np.abs(e - a["action"]))))
-                 for _, a, b, e in segs]
+        scale = [
+            float(max(np.max(np.abs(b - a["qpos"])), np.max(np.abs(e - a["action"]))))
+            for _, a, b, e in segs
+        ]
 
         def states_at(points, segs=segs):
-            return [normalise(env, at(segs[k], lam)) | {"segment": k} for k, lam in points]
+            return [
+                normalise(env, at(segs[k], lam)) | {"segment": k} for k, lam in points
+            ]
 
         def side(points, which, values=values):
             states = states_at(points)
             mw, rows = zip(*(metaworld_eval(env, s, values) for s in states))
-            return list(mw) if which == "metaworld" else run_port(list(rows), states, values)
+            return (
+                list(mw)
+                if which == "metaworld"
+                else run_port(list(rows), states, values)
+            )
 
-        points = [(k, lam) for k in range(len(segs)) for lam in np.linspace(0.0, 1.0, grid)]
+        points = [
+            (k, lam) for k in range(len(segs)) for lam in np.linspace(0.0, 1.0, grid)
+        ]
         states = states_at(points)
         mw, rows = zip(*(metaworld_eval(env, s, values) for s in states))
         mw, pt = list(mw), run_port(list(rows), states, values)
         found = {}
         for name, outs in (("metaworld", mw), ("port", pt)):
-            found[name], count = find_edges(lambda p, name=name: side(p, name), points,
-                                            [channels(o) for o in outs], cap=max_brackets)
-            brackets[name] = {"peak": max(brackets[name]["peak"], count["peak"]),
-                              "dropped": brackets[name]["dropped"] + count["dropped"]}
+            found[name], count = find_edges(
+                lambda p, name=name: side(p, name),
+                points,
+                [channels(o) for o in outs],
+                cap=max_brackets,
+            )
+            brackets[name] = {
+                "peak": max(brackets[name]["peak"], count["peak"]),
+                "dropped": brackets[name]["dropped"] + count["dropped"],
+            }
         n_edges += len(found["metaworld"])
         for c, _, _ in found["metaworld"]:
             edges_by[c] = edges_by.get(c, 0) + 1
         for name, other in (("metaworld", "port"), ("port", "metaworld")):
             for c, k, lam in found[name]:
-                near = [abs(lam - l2) for c2, k2, l2 in found[other] if (c2, k2) == (c, k)]
+                near = [
+                    abs(lam - l2) for c2, k2, l2 in found[other] if (c2, k2) == (c, k)
+                ]
                 off = min(near) * scale[k] if near else None
                 if c != "grasp_success" and (off is None or off > EDGE_TOL):
-                    unmatched.append({"side": name, "channel": c, "segment": segs[k][0],
-                                          "t": segs[k][1]["t"], "lam": lam, "off": off})
+                    unmatched.append(
+                        {
+                            "side": name,
+                            "channel": c,
+                            "segment": segs[k][0],
+                            "t": segs[k][1]["t"],
+                            "lam": lam,
+                            "off": off,
+                        }
+                    )
         # Both sides 3 micrometres (in the segment's largest joint motion)
         # either side of every edge either side found.
-        probe = sorted({(k, min(1.0, max(0.0, lam + sign * 3e-6 / scale[k])))
-                        for name in found for _, k, lam in found[name] for sign in (-1, 1)})
+        probe = sorted(
+            {
+                (k, min(1.0, max(0.0, lam + sign * 3e-6 / scale[k])))
+                for name in found
+                for _, k, lam in found[name]
+                for sign in (-1, 1)
+            }
+        )
         if probe:
             more = states_at(probe)
             m2, r2 = zip(*(metaworld_eval(env, s, values) for s in more))
-            states, mw, pt = states + more, mw + list(m2), pt + run_port(list(r2), more, values)
+            states, mw, pt = (
+                states + more,
+                mw + list(m2),
+                pt + run_port(list(r2), more, values),
+            )
         for s, m, p in zip(states, mw, pt):
             n_states += 1
             where = {"segment": segs[s["segment"]][0], "t": s["t"], "lam": s["lam"]}
@@ -438,23 +578,43 @@ def trace_task(task: str, episodes: int, steps: int, every: int, grid: int, seed
                 g = float(np.max(np.abs(np.asarray(m[k]) - p[k])))
                 if g > gaps[k]:
                     gaps[k] = g
-                    worst[k] = where | {"metaworld": np.round(np.atleast_1d(m[k]), 6).tolist(),
-                                            "port": np.round(np.atleast_1d(p[k]), 6).tolist()}
+                    worst[k] = where | {
+                        "metaworld": np.round(np.atleast_1d(m[k]), 6).tolist(),
+                        "port": np.round(np.atleast_1d(p[k]), 6).tolist(),
+                    }
             bad = differing(m, p)
             for k in bad:
                 by_flag[k] = by_flag.get(k, 0) + 1
             # grasp_success is a diagnostic the port does not reproduce
             # (docs/differences.md): counted, not listed.
             if set(bad) - {"grasp_success"}:
-                disagreements.append(where | {"differ": bad} | {
-                    k: (round(float(m[k]), 6), round(float(p[k]), 6)) for k in ("reward",) + FLAGS + TERMS})
-    return {"task": task, **compare_sources(env, port), "segments": n_segments,
-            "states": n_states, "edges_metaworld": n_edges, "edges_by_channel": edges_by,
-            "brackets": brackets, "max_brackets": max_brackets,
-            "brackets_dropped": sum(b["dropped"] for b in brackets.values()),
-            "n_unmatched_edges": len(unmatched), "unmatched_edges": unmatched[:30], "gaps": gaps,
-            "worst": worst, "flag_counts": flag_counts, "differing_states": by_flag,
-            "n_disagreements": len(disagreements), "disagreements": disagreements[:30]}
+                disagreements.append(
+                    where
+                    | {"differ": bad}
+                    | {
+                        k: (round(float(m[k]), 6), round(float(p[k]), 6))
+                        for k in ("reward",) + FLAGS + TERMS
+                    }
+                )
+    return {
+        "task": task,
+        **compare_sources(env, port),
+        "segments": n_segments,
+        "states": n_states,
+        "edges_metaworld": n_edges,
+        "edges_by_channel": edges_by,
+        "brackets": brackets,
+        "max_brackets": max_brackets,
+        "brackets_dropped": sum(b["dropped"] for b in brackets.values()),
+        "n_unmatched_edges": len(unmatched),
+        "unmatched_edges": unmatched[:30],
+        "gaps": gaps,
+        "worst": worst,
+        "flag_counts": flag_counts,
+        "differing_states": by_flag,
+        "n_disagreements": len(disagreements),
+        "disagreements": disagreements[:30],
+    }
 
 
 # -- comparisons in the source ------------------------------------------------
@@ -477,15 +637,23 @@ def comparisons(obj, roots) -> dict:
     local, scope = {}, {}
     # Calls that only wrap a number: the port writes float32 constants so.
     wrappers = {"as_f32", "float32", "float64", "array", "asarray", "float"}
-    arithmetic = {ast.Add: float.__add__, ast.Sub: float.__sub__,
-                  ast.Mult: float.__mul__, ast.Div: float.__truediv__}
+    arithmetic = {
+        ast.Add: float.__add__,
+        ast.Sub: float.__sub__,
+        ast.Mult: float.__mul__,
+        ast.Div: float.__truediv__,
+    }
 
     def scalar(v):
         """A Python, NumPy or JAX number (one element), as a float."""
         if type(v) in (int, float):
             return float(v)
         if isinstance(v, (np.generic, np.ndarray, jax.Array)) and np.size(v) == 1:
-            return float(np.asarray(v).reshape(())) if np.asarray(v).dtype.kind in "iuf" else None
+            return (
+                float(np.asarray(v).reshape(()))
+                if np.asarray(v).dtype.kind in "iuf"
+                else None
+            )
         return None
 
     def number(node):
@@ -507,7 +675,9 @@ def comparisons(obj, roots) -> dict:
             return arithmetic[type(node.op)](a, b)
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
             # self.X, cls.X, ClassName.X, module.X
-            owner = obj if node.value.id in ("self", "cls") else scope.get(node.value.id)
+            owner = (
+                obj if node.value.id in ("self", "cls") else scope.get(node.value.id)
+            )
             return None if owner is None else scalar(getattr(owner, node.attr, None))
         if isinstance(node, ast.Call) and len(node.args) == 1:
             f = node.func
@@ -524,11 +694,21 @@ def comparisons(obj, roots) -> dict:
                     lines, first = inspect.getsourcelines(cls)
                     for node in ast.parse(textwrap.dedent("".join(lines))).body[0].body:
                         if isinstance(node, ast.FunctionDef) and node.name == item:
-                            return node, first - 1, inspect.getsourcefile(cls), vars(sys.modules[cls.__module__])
+                            return (
+                                node,
+                                first - 1,
+                                inspect.getsourcefile(cls),
+                                vars(sys.modules[cls.__module__]),
+                            )
             return None
         if inspect.isfunction(item) and item.__module__.split(".")[0] in ours:
             lines, first = inspect.getsourcelines(item)
-            return ast.parse(textwrap.dedent("".join(lines))).body[0], first - 1, inspect.getsourcefile(item), item.__globals__
+            return (
+                ast.parse(textwrap.dedent("".join(lines))).body[0],
+                first - 1,
+                inspect.getsourcefile(item),
+                item.__globals__,
+            )
         return None
 
     found, seen, todo = {}, set(), list(roots)
@@ -546,9 +726,14 @@ def comparisons(obj, roots) -> dict:
         for node in ast.walk(tree):  # imports inside the function
             if isinstance(node, ast.ImportFrom) and node.module:
                 module = __import__(node.module, fromlist=["_"])
-                names |= {a.asname or a.name: getattr(module, a.name, None) for a in node.names}
+                names |= {
+                    a.asname or a.name: getattr(module, a.name, None)
+                    for a in node.names
+                }
         args = tree.args
-        for arg, default in zip((args.posonlyargs + args.args)[::-1], args.defaults[::-1]):
+        for arg, default in zip(
+            (args.posonlyargs + args.args)[::-1], args.defaults[::-1]
+        ):
             if number(default) is not None:
                 local[arg.arg] = number(default)
         for arg, default in zip(args.kwonlyargs, args.kw_defaults):
@@ -556,18 +741,35 @@ def comparisons(obj, roots) -> dict:
                 local[arg.arg] = number(default)
         for node in ast.walk(tree):
             if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                if len(targets) == 1 and isinstance(targets[0], ast.Name) and number(node.value) is not None:
+                targets = (
+                    node.targets if isinstance(node, ast.Assign) else [node.target]
+                )
+                if (
+                    len(targets) == 1
+                    and isinstance(targets[0], ast.Name)
+                    and number(node.value) is not None
+                ):
                     local[targets[0].id] = number(node.value)
         body = tree
         for node in ast.walk(tree):  # Meta-World: only the "v2" reward
-            if isinstance(node, ast.If) and "reward_function_version" in ast.unparse(node.test):
+            if isinstance(node, ast.If) and "reward_function_version" in ast.unparse(
+                node.test
+            ):
                 body = ast.Module(body=node.body, type_ignores=[])
                 break
         # Argument checks (assert, or an if that only raises) are not task logic.
-        asserted = {id(n) for a in ast.walk(body) if isinstance(a, ast.Assert) for n in ast.walk(a)}
-        asserted |= {id(n) for a in ast.walk(body) if isinstance(a, ast.If)
-                     and all(isinstance(b, ast.Raise) for b in a.body) for n in ast.walk(a.test)}
+        asserted = {
+            id(n)
+            for a in ast.walk(body)
+            if isinstance(a, ast.Assert)
+            for n in ast.walk(a)
+        }
+        asserted |= {
+            id(n)
+            for a in ast.walk(body)
+            if isinstance(a, ast.If) and all(isinstance(b, ast.Raise) for b in a.body)
+            for n in ast.walk(a.test)
+        }
         for node in ast.walk(body):
             if isinstance(node, ast.Call):
                 f = node.func
@@ -590,7 +792,9 @@ def comparisons(obj, roots) -> dict:
                         key = (flip[ops[type(op)]], same_in_float32(number(left)))
                     else:
                         continue
-                    found.setdefault(key, []).append(f"{path.rsplit('/', 1)[-1]}:{first + node.lineno}")
+                    found.setdefault(key, []).append(
+                        f"{path.rsplit('/', 1)[-1]}:{first + node.lineno}"
+                    )
     return found
 
 
@@ -603,8 +807,14 @@ def same_in_float32(value: float) -> float:
 def compare_sources(mw_env, port) -> dict:
     mw = comparisons(mw_env, ["evaluate_state", "compute_reward"])
     pt = comparisons(port, ["compute_reward"])
-    return {"comparisons_only_metaworld": {f"{o} {c}": v for (o, c), v in mw.items() if (o, c) not in pt},
-            "comparisons_only_port": {f"{o} {c}": v for (o, c), v in pt.items() if (o, c) not in mw}}
+    return {
+        "comparisons_only_metaworld": {
+            f"{o} {c}": v for (o, c), v in mw.items() if (o, c) not in pt
+        },
+        "comparisons_only_port": {
+            f"{o} {c}": v for (o, c), v in pt.items() if (o, c) not in mw
+        },
+    }
 
 
 # -- resets ----------------------------------------------------------------------
@@ -614,12 +824,20 @@ def trace_resets(task: str, n: int, seed: int) -> dict:
     rows = [benchmark_reset(env) + (initial_values(env),) for _ in range(n)]
     port = port_env(task)
     keys = jax.random.split(jax.random.key(seed), n)
-    states = jax.jit(jax.vmap(port.reset))(keys, jnp.asarray(np.stack([r[0] for r in rows])))
-    gaps = {"obs": float(np.max(np.abs(np.asarray(states.obs) - np.stack([r[1] for r in rows]))))}
+    states = jax.jit(jax.vmap(port.reset))(
+        keys, jnp.asarray(np.stack([r[0] for r in rows]))
+    )
+    gaps = {
+        "obs": float(
+            np.max(np.abs(np.asarray(states.obs) - np.stack([r[1] for r in rows])))
+        )
+    }
     for key in rows[0][2]:
         if key in states.info:
             mw = np.stack([np.atleast_1d(r[2][key]) for r in rows])
-            gaps[key] = float(np.max(np.abs(np.asarray(states.info[key]).reshape(mw.shape) - mw)))
+            gaps[key] = float(
+                np.max(np.abs(np.asarray(states.info[key]).reshape(mw.shape) - mw))
+            )
         else:
             gaps[key] = None
     return {"reset_vectors": n, "reset_gaps": gaps}
@@ -633,12 +851,23 @@ def trace_draws(task: str, n: int, seed: int, frozen: int = 200) -> dict:
     mw = np.stack([benchmark_reset(env)[0] for _ in range(n)])
     port = port_env(task)
     keys = jax.random.split(jax.random.key(seed), n)
-    pt = np.asarray(jax.jit(jax.vmap(port.sample_reset_state))(keys)["rand_vec"], np.float64)
+    pt = np.asarray(
+        jax.jit(jax.vmap(port.sample_reset_state))(keys)["rand_vec"], np.float64
+    )
     low, high = (np.asarray(b, np.float64) for b in port.random_reset_bounds())
     space = env._random_reset_space
-    out = {"bounds_gap": float(max(np.max(np.abs(low - space.low)), np.max(np.abs(high - space.high))))}
-    out["ks_p_min"] = float(min(ks_2samp(mw[:, i], pt[:, i]).pvalue for i in range(mw.shape[1])
-                                if space.high[i] > space.low[i]))
+    out = {
+        "bounds_gap": float(
+            max(np.max(np.abs(low - space.low)), np.max(np.abs(high - space.high)))
+        )
+    }
+    out["ks_p_min"] = float(
+        min(
+            ks_2samp(mw[:, i], pt[:, i]).pvalue
+            for i in range(mw.shape[1])
+            if space.high[i] > space.low[i]
+        )
+    )
     if mw.shape[1] >= 6:
         dist = lambda v: np.linalg.norm(v[:, :2] - v[:, -3:-1], axis=1)
         out["xy_dist_min"] = (float(dist(mw).min()), float(dist(pt).min()))
@@ -701,17 +930,36 @@ def main() -> None:
         if task in done:
             print(f"{task}: in {args.out} already", flush=True)
             continue
-        row = trace_task(task, args.episodes, args.steps, args.every, args.grid, args.seed,
-                         max_brackets=args.max_brackets)
+        row = trace_task(
+            task,
+            args.episodes,
+            args.steps,
+            args.every,
+            args.grid,
+            args.seed,
+            max_brackets=args.max_brackets,
+        )
         if row["brackets_dropped"]:
-            print(f"WARNING {task}: {row['brackets_dropped']} brackets dropped past "
-                  f"{args.max_brackets} ({row['brackets']}): edges incomplete", flush=True)
+            print(
+                f"WARNING {task}: {row['brackets_dropped']} brackets dropped past "
+                f"{args.max_brackets} ({row['brackets']}): edges incomplete",
+                flush=True,
+            )
         if args.resets:
             row |= trace_resets(task, args.resets, args.seed)
         if args.draws:
             row |= trace_draws(task, args.draws, args.seed)
         row |= {"commit": commit, **_environment(), "args": vars(args) | {"task": task}}
-        print(json.dumps({k: row[k] for k in row if k not in ("disagreements", "unmatched_edges", "worst")}), flush=True)
+        print(
+            json.dumps(
+                {
+                    k: row[k]
+                    for k in row
+                    if k not in ("disagreements", "unmatched_edges", "worst")
+                }
+            ),
+            flush=True,
+        )
         if args.out:
             with open(args.out, "a") as handle:
                 handle.write(json.dumps(row) + "\n")

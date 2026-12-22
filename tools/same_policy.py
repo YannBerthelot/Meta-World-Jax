@@ -177,8 +177,13 @@ def metaworld_side(
 
 
 def mjx_side(
-    task: str, episodes: int, steps: int, seed: int, overrides: dict,
-    rand_vecs=None, record=None,
+    task: str,
+    episodes: int,
+    steps: int,
+    seed: int,
+    overrides: dict,
+    rand_vecs=None,
+    record=None,
 ) -> dict:
     """rand_vecs, if given: the episodes' reset vectors (Meta-World's, for a
     paired run); record, if given, gets the episodes' success and returns."""
@@ -236,7 +241,10 @@ def main() -> None:
     start = time.time()
     mw_record = {}
     reference = metaworld_side(
-        arguments.task, arguments.episodes, arguments.steps, arguments.seed,
+        arguments.task,
+        arguments.episodes,
+        arguments.steps,
+        arguments.seed,
         record=mw_record,
     )
     reference["seconds"] = round(time.time() - start, 1)

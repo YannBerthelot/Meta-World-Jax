@@ -286,7 +286,9 @@ class SawyerXYZEnv(abc.ABC):
         g = jnp.clip(action[-1], -1.0, 1.0)
         return jnp.array([g, -g])
 
-    def _settle_hand(self, model: mjx.Model, data: mjx.Data) -> tuple[mjx.Data, jax.Array]:
+    def _settle_hand(
+        self, model: mjx.Model, data: mjx.Data
+    ) -> tuple[mjx.Data, jax.Array]:
         hand_pos = self.hand_init_pos()
         ctrl = jnp.array([-1.0, 1.0])
 
@@ -377,9 +379,7 @@ class SawyerXYZEnv(abc.ABC):
         data, init_tcp = self._settle_hand(model, data)
         init_left_pad = data.xpos[self._leftpad_body_id]
         init_right_pad = data.xpos[self._rightpad_body_id]
-        model, data, reset_state = self.prepare_reset_state(
-            model, data, reset_state
-        )
+        model, data, reset_state = self.prepare_reset_state(model, data, reset_state)
         model, data = self.apply_reset_state(model, data, reset_state)
         data = self._static_geoms.refresh(model, data)
         model, data, reset_state = self.finalize_reset(model, data, reset_state)
@@ -409,7 +409,8 @@ class SawyerXYZEnv(abc.ABC):
             {
                 k: v
                 for k, v in reset_state.items()
-                if k not in ("obj_init_pos", "goal_pos", "rand_vec", "skip_final_forward")
+                if k
+                not in ("obj_init_pos", "goal_pos", "rand_vec", "skip_final_forward")
             }
         )
         metrics = {
@@ -443,7 +444,9 @@ class SawyerXYZEnv(abc.ABC):
         if self.config.partially_observable:
             goal_low = goal_high = jnp.zeros(3)
         else:
-            goal_low, goal_high = (jnp.asarray(b, dtype=obs.dtype) for b in self.goal_space_bounds())
+            goal_low, goal_high = (
+                jnp.asarray(b, dtype=obs.dtype) for b in self.goal_space_bounds()
+            )
         obs = jnp.clip(
             obs,
             jnp.concatenate(
@@ -550,7 +553,9 @@ class SawyerXYZEnv(abc.ABC):
             sigmoid="long_tail",
         )
 
-        gripper_closed = jnp.clip(action[-1], 0.0, desired_gripper_effort) / desired_gripper_effort
+        gripper_closed = (
+            jnp.clip(action[-1], 0.0, desired_gripper_effort) / desired_gripper_effort
+        )
         caging = reward_utils.hamacher_product(caging_y, caging_xz)
         gripping = jnp.where(caging > 0.97, gripper_closed, 0.0)
         caging_and_gripping = reward_utils.hamacher_product(caging, gripping)

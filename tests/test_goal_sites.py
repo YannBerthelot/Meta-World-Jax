@@ -75,8 +75,12 @@ def test_goal_sites_are_where_c_mujoco_puts_them(task):
     stepped = jax.jit(port.step)(state, jnp.zeros(4))
     gaps = {
         "reset": np.abs(np.asarray(state.data.site_xpos)[sites] - after_reset),
-        "step": np.abs(np.asarray(stepped.data.site_xpos)[sites] - env.data.site_xpos[sites]),
+        "step": np.abs(
+            np.asarray(stepped.data.site_xpos)[sites] - env.data.site_xpos[sites]
+        ),
     }
     names = [env.model.site(int(s)).name for s in sites]
-    worst = {k: dict(zip(names, v.max(axis=1).round(7).tolist())) for k, v in gaps.items()}
+    worst = {
+        k: dict(zip(names, v.max(axis=1).round(7).tolist())) for k, v in gaps.items()
+    }
     assert max(v.max() for v in gaps.values()) < TOL, worst

@@ -95,7 +95,9 @@ class _CoffeeMugManipulationEnvBase(_CoffeeEnvBase):
         body_pos = model.body_pos.at[self._coffee_machine_body_id].set(
             reset_state["machine_pos"]
         )
-        site_pos = model.site_pos.at[self._mug_goal_site_id].set(reset_state["goal_pos"])
+        site_pos = model.site_pos.at[self._mug_goal_site_id].set(
+            reset_state["goal_pos"]
+        )
         model = model.replace(body_pos=body_pos, site_pos=site_pos)
         data = set_coffee_mug_pos(
             data,
