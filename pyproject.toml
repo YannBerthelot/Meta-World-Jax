@@ -42,7 +42,9 @@ Upstream = "https://pypi.org/project/MTCWorldMJX/0.4.0/"
 # dependency. Pinned: the checks are against this exact release, its latest.
 dev = [
     "metaworld==3.1.2",
-    "gymnasium>=1.0",
+    # Meta-World 3.1.2 asks gymnasium>=1.1, but its MuJoCo envs fail Gymnasium's
+    # render-mode check below 1.4 (the version tested).
+    "gymnasium>=1.4",
     "scipy>=1.10",
     "pytest>=8",
     "ruff>=0.11",

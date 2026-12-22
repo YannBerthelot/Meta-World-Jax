@@ -2385,7 +2385,7 @@ provides-extras = ["playground"]
 [package.metadata.requires-dev]
 cuda = [{ name = "jax", extras = ["cuda12"] }]
 dev = [
-    { name = "gymnasium", specifier = ">=1.0" },
+    { name = "gymnasium", specifier = ">=1.4" },
     { name = "metaworld", specifier = "==3.1.2" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.11" },
