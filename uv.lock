@@ -2372,11 +2372,11 @@ playground = [
 
 [package.metadata]
 requires-dist = [
-    { name = "flax", specifier = ">=0.8" },
-    { name = "jax", specifier = ">=0.4.30" },
+    { name = "flax", specifier = ">=0.12.8" },
+    { name = "jax", specifier = ">=0.10.2" },
     { name = "mujoco", specifier = "==4.1.*" },
     { name = "mujoco-mjx", extras = ["warp"], specifier = "==4.1.*" },
-    { name = "numpy", specifier = ">=1.24" },
+    { name = "numpy", specifier = ">=2.0" },
     { name = "playground", marker = "extra == 'playground'", specifier = ">=0.2.0,<1" },
     { name = "warp-lang", specifier = "==1.19.0" },
 ]

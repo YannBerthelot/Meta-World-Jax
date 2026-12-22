@@ -14,11 +14,14 @@ classifiers = [
 # The port is checked against MuJoCo 4.1 (MJX's Warp backend at that release;
 # MuJoCo 4 needs Python 3.11). mujoco and mujoco-mjx move together; a wider
 # range comes in only once the checks in tests/ and tools/ pass on it.
-# warp-lang is pinned as mujoco-mjx 4.1 requires it.
+# warp-lang is pinned as mujoco-mjx 4.1 requires it. The jax and flax floors
+# are the oldest the tests passed on with MuJoCo 4.1 (Python 3.11 resolves
+# jax 0.10.2 and flax 0.12.8; jax 0.11 and later need Python 3.12);
+# compat.yml tests the floors.
 dependencies = [
-    "jax>=0.4.30",
-    "flax>=0.8",
-    "numpy>=1.24",
+    "jax>=0.10.2",
+    "flax>=0.12.8",
+    "numpy>=2.0",
     "mujoco==4.1.*",
     "mujoco-mjx[warp]==4.1.*",
     "warp-lang==1.19.0",

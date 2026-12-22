@@ -44,6 +44,13 @@ def setup(tmp_path):
         pilot.append(str(path))
     clone = tmp_path / "clone"
     subprocess.run(["git", "clone", "-q", str(REPO), str(clone)], check=True)
+    # An empty commit of the clone's own, so that "one commit short of HEAD"
+    # exists in a shallow checkout too (CI's is one commit deep).
+    subprocess.run(
+        ["git", "-C", str(clone), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+         "commit", "-q", "--allow-empty", "-m", "test head"],
+        check=True,
+    )  # fmt: skip
     head = subprocess.run(
         ["git", "-C", str(clone), "rev-parse", "HEAD"],
         check=True, capture_output=True, text=True,
