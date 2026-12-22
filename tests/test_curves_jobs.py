@@ -15,10 +15,10 @@ seeds with 80% power, at most --max-seeds, after those run. Expected values work
 import json
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
 
 import plot_curves
 from curves_jobs import main

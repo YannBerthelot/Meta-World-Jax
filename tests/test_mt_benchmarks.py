@@ -70,7 +70,7 @@ ALPHA = 1e-5
 def metaworld_env(task: str, seed: int):
     """Meta-World's environment as ``_make_tasks`` sets it up, drawing from its
     own seeded generator rather than NumPy's global one."""
-    import metaworld.env_dict as env_dict
+    from metaworld import env_dict
 
     env = env_dict.ALL_V3_ENVIRONMENTS[task]()
     env._set_task_called = True
@@ -378,7 +378,7 @@ def test_ml_test_episode_ends_at_first_success_and_restarts_its_task():
     """Catches terminate_on_success ignored (ML test episodes then run to 500
     steps and count late successes), set before success, or a done lane not
     restarted from its task's reset (gymnasium's same-step autoreset)."""
-    import metaworld.policies as policies
+    from metaworld import policies
 
     task = "reach-v3"
     tasks = mb.MT1(task, seed=0).train_tasks

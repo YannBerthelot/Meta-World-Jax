@@ -87,7 +87,10 @@ def test_near_zero_reads_metaworlds_mean_only():
     """Catches judging 'near 0' on metaworld-mjx's mean: the margin is a
     fraction of Meta-World's."""
     # 1% of 10 x 500 = 50. Meta-World 0 against 3000: near 0, in return units.
-    assert report.return_comparison(row((0.0, 0.0, 16), (3000.0, 100.0, 16)))["unit"] == "return"
+    assert (
+        report.return_comparison(row((0.0, 0.0, 16), (3000.0, 100.0, 16)))["unit"]
+        == "return"
+    )
     # Meta-World 3000 against 0: not near 0, in percent (-100%).
     far = report.return_comparison(row((3000.0, 100.0, 16), (0.0, 0.0, 16)))
     assert far["unit"] == "%"
@@ -97,9 +100,19 @@ def test_near_zero_reads_metaworlds_mean_only():
 def test_episodes_needed_needs_an_interval_and_two_episodes():
     """Catches '0 episodes' for a one-episode row (sd 0) and fewer than the
     two episodes a side a Welch interval needs."""
-    assert report.return_comparison(row((1000.0, 0.0, 1), (990.0, 0.0, 1)))["episodes_needed"] is None
+    assert (
+        report.return_comparison(row((1000.0, 0.0, 1), (990.0, 0.0, 1)))[
+            "episodes_needed"
+        ]
+        is None
+    )
     # cv 1e-4 on both sides: the formula gives 0.0005; the floor is 2.
-    assert report.return_comparison(row((1000.0, 0.1, 64), (1000.0, 0.1, 64)))["episodes_needed"] == 2.0
+    assert (
+        report.return_comparison(row((1000.0, 0.1, 64), (1000.0, 0.1, 64)))[
+            "episodes_needed"
+        ]
+        == 2.0
+    )
 
 
 @pytest.mark.parametrize(
@@ -207,7 +220,8 @@ def test_stored_rows_still_render(name):
     """Rows written before the margins existed (some without a commit) must
     still give a success line and a return line each. Catches a key the old
     rows lack, or a row dropped from either table."""
-    rows = [json.loads(line) for line in open(DATA / name)]
+    with open(DATA / name) as lines:
+        rows = [json.loads(line) for line in lines]
 
     text = report.same_policy(rows)
 

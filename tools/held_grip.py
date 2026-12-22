@@ -46,8 +46,7 @@ SETTINGS = {
 
 
 def c_side(settings, episodes: int, steps: int, held_from: int, seed: int):
-    import metaworld.env_dict as env_dict
-    import metaworld.policies as policies
+    from metaworld import env_dict, policies
 
     env = env_dict.ALL_V3_ENVIRONMENTS[TASK]()
     env._partially_observable = False
@@ -88,7 +87,7 @@ def c_side(settings, episodes: int, steps: int, held_from: int, seed: int):
 def warp_side(
     episodes: int, steps: int, held_from: int, seed: int, zeroed_margins: bool
 ) -> float:
-    import metaworld.policies as policies
+    from metaworld import policies
 
     from metaworld_mjx import make
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig

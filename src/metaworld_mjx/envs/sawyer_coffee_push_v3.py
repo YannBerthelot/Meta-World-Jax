@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import jax
 import jax.numpy as jnp
 
 from metaworld_mjx.envs._coffee_base import _CoffeeMugManipulationEnvBase
@@ -20,7 +21,9 @@ class SawyerCoffeePushEnvV3(_CoffeeMugManipulationEnvBase):
         obj_high = as_f32([0.1, 0.65, 0.001])
         goal_low = as_f32([-0.05, 0.7, -0.001])
         goal_high = as_f32([0.05, 0.75, 0.001])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def _machine_pos(
         self,

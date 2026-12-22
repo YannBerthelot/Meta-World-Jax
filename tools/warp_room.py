@@ -32,7 +32,7 @@ MEASURE_CONTACTS_PER_WORLD = 512
 
 
 def measure(task: str, worlds: int, steps: int, seed: int, policy: str) -> dict:
-    import metaworld.policies as policies
+    from metaworld import policies
 
     from metaworld_mjx import make
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig

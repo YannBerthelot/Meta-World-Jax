@@ -30,8 +30,7 @@ def _metaworld_states(steps: int = 140):
     """Meta-World's expert on stick-push-v3 (frozen reset vector, seed 0, as
     tools/one_step.py): the state after each step, and whether each pad's
     contacts with the stick carry a positive force, and their depths."""
-    import metaworld.env_dict as env_dict
-    import metaworld.policies as policies
+    from metaworld import env_dict, policies
 
     env = env_dict.ALL_V3_ENVIRONMENTS["stick-push-v3"]()
     env._partially_observable = False

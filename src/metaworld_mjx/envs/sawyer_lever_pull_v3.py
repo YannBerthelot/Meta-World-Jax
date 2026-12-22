@@ -27,9 +27,7 @@ class SawyerLeverPullEnvV3(SawyerXYZEnv):
         self._goal_site_id = mjx_env.site_id(m, "goal")
         self._lever_start_site_id = mjx_env.site_id(m, "leverStart")
         self._obj_geom_id = mjx_env.geom_id(m, "objGeom")
-        self._lever_joint_qposadr = int(
-            m.jnt_qposadr[mjx_env.joint_id(m, "LeverAxis")]
-        )
+        self._lever_joint_qposadr = int(m.jnt_qposadr[mjx_env.joint_id(m, "LeverAxis")])
 
     @property
     def xml_path(self):
@@ -108,7 +106,9 @@ class SawyerLeverPullEnvV3(SawyerXYZEnv):
         offset = jnp.array([0.0, 0.055, 0.07], dtype=jnp.float32)
 
         shoulder_to_lever = (gripper + offset - lever) * scale
-        shoulder_to_lever_init = (info["init_tcp"] + offset - info["lever_pos_init"]) * scale
+        shoulder_to_lever_init = (
+            info["init_tcp"] + offset - info["lever_pos_init"]
+        ) * scale
 
         ready_to_lift = reward_utils.tolerance(
             jnp.linalg.norm(shoulder_to_lever),
@@ -138,7 +138,9 @@ class SawyerLeverPullEnvV3(SawyerXYZEnv):
         reward = 10.0 * reward_utils.hamacher_product(ready_to_lift, in_place)
         metrics = {
             "success": (lever_error <= jnp.pi / 24.0).astype(jnp.float32),
-            "near_object": (jnp.linalg.norm(shoulder_to_lever) < 0.03).astype(jnp.float32),
+            "near_object": (jnp.linalg.norm(shoulder_to_lever) < 0.03).astype(
+                jnp.float32
+            ),
             "grasp_success": (ready_to_lift > 0.9).astype(jnp.float32),
             "grasp_reward": ready_to_lift,
             "in_place_reward": lever_engagement,

@@ -1,6 +1,6 @@
 [project]
 name = "metaworld-mjx"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Meta-World's v3 tasks, with its own model files, stepped in JAX on MuJoCo Warp."
 readme = "README.md"
 license = "Apache-2.0"
@@ -71,3 +71,8 @@ markers = ["slow: tests over all 50 tasks, minutes on a CPU; run with -m slow"]
 [tool.ruff]
 line-length = 88
 src = ["src", "tests", "tools"]
+
+[tool.check-wheel-contents]
+# W002 (duplicate files): Meta-World ships some meshes twice under different
+# names, byte-identical, and the model files stay Meta-World's byte for byte.
+ignore = ["W002"]

@@ -12,7 +12,7 @@ is a step of the environment it wraps.
 import gymnasium
 import jax
 import jax.numpy as jnp
-import metaworld  # noqa: F401 -- registers Meta-World/MT1
+import metaworld
 import numpy as np
 import pytest
 

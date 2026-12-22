@@ -83,7 +83,11 @@ class _SawyerStickBase(SawyerXYZEnv):
         site_pos = model.site_pos.at[self._goal_site_id].set(reset_state["goal_pos"])
         model = model.replace(site_pos=site_pos)
         data = set_free_joint_xyz(
-            data, self._stick_qposadr, self._stick_qveladr, reset_state["stick_init_pos"], ndim=3
+            data,
+            self._stick_qposadr,
+            self._stick_qveladr,
+            reset_state["stick_init_pos"],
+            ndim=3,
         )
         qpos = data.qpos.at[self._obj_slide_qposadr : self._obj_slide_qposadr + 2].set(
             reset_state["obj_slide_qpos"]
@@ -105,7 +109,9 @@ class SawyerStickPushEnvV3(_SawyerStickBase):
         obj_high = as_f32([-0.03, 0.62, 0.001])
         goal_low = as_f32([0.399, 0.55, 0.1319])
         goal_high = as_f32([0.401, 0.6, 0.1321])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def reset_state_from_rand_vec(self, rand_vec):
         stick_init = jnp.concatenate([rand_vec[:2], jnp.array([0.02])])
@@ -122,7 +128,9 @@ class SawyerStickPushEnvV3(_SawyerStickBase):
         model, data, reset_state = super().finalize_reset(model, data, reset_state)
         insertion_z = mjx_env.site_xpos(data, jnp.array(self._insertion_site_id))[2]
         reset_state = dict(reset_state)
-        reset_state["goal_pos"] = jnp.concatenate([reset_state["goal_pos"][:2], jnp.array([insertion_z])])
+        reset_state["goal_pos"] = jnp.concatenate(
+            [reset_state["goal_pos"][:2], jnp.array([insertion_z])]
+        )
         # Meta-World writes this goal, at the insertion's height, into the site.
         site_pos = model.site_pos.at[self._goal_site_id].set(reset_state["goal_pos"])
         return model.replace(site_pos=site_pos), data, reset_state
@@ -140,23 +148,35 @@ class SawyerStickPushEnvV3(_SawyerStickBase):
         target = info["goal_pos"]
         tcp_to_stick = jnp.linalg.norm(stick - tcp)
         stick_in_place = reward_utils.tolerance(
-            jnp.linalg.norm(stick - target), bounds=(0.0, self.TARGET_RADIUS),
-            margin=jnp.linalg.norm(info["stick_init_pos"] - target) - self.TARGET_RADIUS,
+            jnp.linalg.norm(stick - target),
+            bounds=(0.0, self.TARGET_RADIUS),
+            margin=jnp.linalg.norm(info["stick_init_pos"] - target)
+            - self.TARGET_RADIUS,
             sigmoid="long_tail",
         )
         container_in_place = reward_utils.tolerance(
-            jnp.linalg.norm(container - target), bounds=(0.0, self.TARGET_RADIUS),
+            jnp.linalg.norm(container - target),
+            bounds=(0.0, self.TARGET_RADIUS),
             margin=jnp.linalg.norm(info["obj_init_pos"] - target) - self.TARGET_RADIUS,
             sigmoid="long_tail",
         )
         object_grasped = self._gripper_caging_reward(
-            data, action, stick, info["stick_init_pos"], info["init_tcp"],
-            obj_radius=0.04, pad_success_thresh=0.05, object_reach_radius=0.01, xz_thresh=0.01,
+            data,
+            action,
+            stick,
+            info["stick_init_pos"],
+            info["init_tcp"],
+            obj_radius=0.04,
+            pad_success_thresh=0.05,
+            object_reach_radius=0.01,
+            xz_thresh=0.01,
             high_density=True,
         )
         reward = object_grasped
         grasped = (
-            (tcp_to_stick < 0.02) & (tcp_opened > 0) & (stick[2] - 0.01 > info["stick_init_pos"][2])
+            (tcp_to_stick < 0.02)
+            & (tcp_opened > 0)
+            & (stick[2] - 0.01 > info["stick_init_pos"][2])
         )
         reward = jnp.where(
             grasped,
@@ -166,7 +186,9 @@ class SawyerStickPushEnvV3(_SawyerStickBase):
         container_to_target = jnp.linalg.norm(container - target)
         # MetaWorld nests the success bonus under the grasp branch; without the
         # stick, shoving the container onto the goal must not pay out.
-        reward = jnp.where(grasped & (container_to_target <= self.TARGET_RADIUS), 10.0, reward)
+        reward = jnp.where(
+            grasped & (container_to_target <= self.TARGET_RADIUS), 10.0, reward
+        )
         # Meta-World's success is not the reward's grasp: evaluate_state asks
         # both pads to push on the stick (touching_main_object) instead of the
         # tcp to be within 2 cm of it.
@@ -205,7 +227,9 @@ class SawyerStickPullEnvV3(_SawyerStickBase):
         obj_high = as_f32([0.0, 0.65, 0.001])
         goal_low = as_f32([0.35, 0.45, 0.0199])
         goal_high = as_f32([0.45, 0.55, 0.0201])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def reset_state_from_rand_vec(self, rand_vec):
         stick_init = jnp.concatenate([rand_vec[:2], jnp.array([0.02])])
@@ -242,40 +266,70 @@ class SawyerStickPullEnvV3(_SawyerStickBase):
         tcp_to_stick = jnp.linalg.norm(stick - tcp)
         yz = jnp.array([1.0, 1.0, 2.0])
         stick_in_place = reward_utils.tolerance(
-            jnp.linalg.norm((stick - container) * yz), bounds=(0.0, 0.05),
-            margin=jnp.linalg.norm((info["stick_init_pos"] - (info["obj_init_pos"] + jnp.array([0.05, 0.0, 0.0]))) * yz),
+            jnp.linalg.norm((stick - container) * yz),
+            bounds=(0.0, 0.05),
+            margin=jnp.linalg.norm(
+                (
+                    info["stick_init_pos"]
+                    - (info["obj_init_pos"] + jnp.array([0.05, 0.0, 0.0]))
+                )
+                * yz
+            ),
             sigmoid="long_tail",
         )
         stick_in_place_2 = reward_utils.tolerance(
-            jnp.linalg.norm(stick - target), bounds=(0.0, 0.05),
-            margin=jnp.linalg.norm(info["stick_init_pos"] - target), sigmoid="long_tail",
+            jnp.linalg.norm(stick - target),
+            bounds=(0.0, 0.05),
+            margin=jnp.linalg.norm(info["stick_init_pos"] - target),
+            sigmoid="long_tail",
         )
         container_in_place = reward_utils.tolerance(
-            jnp.linalg.norm(container - target), bounds=(0.0, 0.05),
-            margin=jnp.linalg.norm(info["obj_init_pos"] - target), sigmoid="long_tail",
+            jnp.linalg.norm(container - target),
+            bounds=(0.0, 0.05),
+            margin=jnp.linalg.norm(info["obj_init_pos"] - target),
+            sigmoid="long_tail",
         )
         object_grasped = self._gripper_caging_reward(
-            data, action, stick, info["obj_init_pos"], info["init_tcp"],
-            obj_radius=0.014, pad_success_thresh=0.05, object_reach_radius=0.01, xz_thresh=0.01,
+            data,
+            action,
+            stick,
+            info["obj_init_pos"],
+            info["init_tcp"],
+            obj_radius=0.014,
+            pad_success_thresh=0.05,
+            object_reach_radius=0.01,
+            xz_thresh=0.01,
             high_density=True,
         )
         grasped = (
-            (tcp_to_stick < 0.02) & (tcp_opened > 0) & (stick[2] - 0.01 > info["stick_init_pos"][2])
+            (tcp_to_stick < 0.02)
+            & (tcp_opened > 0)
+            & (stick[2] - 0.01 > info["stick_init_pos"][2])
         )
         object_grasped = jnp.where(grasped, 1.0, object_grasped)
-        in_place_and_object_grasped = reward_utils.hamacher_product(object_grasped, stick_in_place)
+        in_place_and_object_grasped = reward_utils.hamacher_product(
+            object_grasped, stick_in_place
+        )
         reward = in_place_and_object_grasped
-        reward = jnp.where(grasped, 1.0 + in_place_and_object_grasped + 5.0 * stick_in_place, reward)
+        reward = jnp.where(
+            grasped, 1.0 + in_place_and_object_grasped + 5.0 * stick_in_place, reward
+        )
         inserted = self._stick_inserted(handle, end_of_stick)
         reward = jnp.where(
             grasped & inserted,
-            1.0 + in_place_and_object_grasped + 5.0 + 2.0 * stick_in_place_2 + 1.0 * container_in_place,
+            1.0
+            + in_place_and_object_grasped
+            + 5.0
+            + 2.0 * stick_in_place_2
+            + 1.0 * container_in_place,
             reward,
         )
         handle_to_target = jnp.linalg.norm(handle - target)
         # MetaWorld only pays the success bonus inside the grasped-and-inserted
         # branch; dragging the container onto the goal without the stick must not.
-        reward = jnp.where(grasped & inserted & (handle_to_target <= 0.12), 10.0, reward)
+        reward = jnp.where(
+            grasped & inserted & (handle_to_target <= 0.12), 10.0, reward
+        )
         metrics = {
             "success": (inserted & (handle_to_target <= 0.12)).astype(jnp.float32),
             "near_object": (tcp_to_stick <= 0.03).astype(jnp.float32),

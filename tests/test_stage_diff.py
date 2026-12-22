@@ -36,7 +36,10 @@ def test_c_stages_in_order_are_mj_step():
     then blame Warp for the tool's own reference."""
     model, samples = next(metaworld_states("push-v3", 1, 60, 10, seed=0))
     for sample in samples:
-        staged, stepped = state_data(model, sample["state"]), state_data(model, sample["state"])
+        staged, stepped = (
+            state_data(model, sample["state"]),
+            state_data(model, sample["state"]),
+        )
         for stage in STAGES:
             for call in stage.c:
                 call(model, staged)
@@ -47,12 +50,19 @@ def test_c_stages_in_order_are_mj_step():
 
 #: MuJoCo 4 records resolved asset paths (and _sizes counts their characters):
 #: the package loads its own copies of Meta-World's assets, elsewhere on disk.
-PATH_FIELDS = {"_sizes", "mesh_pathadr", "tex_pathadr", "hfield_pathadr", "skin_pathadr"}
+PATH_FIELDS = {
+    "_sizes",
+    "mesh_pathadr",
+    "tex_pathadr",
+    "hfield_pathadr",
+    "skin_pathadr",
+}
 
 
 def _differing(a, b) -> set[str]:
     return {
-        name for name in dir(a)
+        name
+        for name in dir(a)
         if name not in PATH_FIELDS
         and isinstance(getattr(a, name), np.ndarray)
         and not np.array_equal(getattr(a, name), getattr(b, name))
@@ -89,9 +99,14 @@ def contacts(*listed, excluded=()):
     """A stand-in for MjData's contacts: (geom pair, position) per contact,
     and the indices C excludes (in a gap: no constraint rows)."""
     exclude = np.array([int(i in excluded) for i in range(len(listed))])
-    return types.SimpleNamespace(ncon=len(listed), contact=types.SimpleNamespace(
-        geom=np.array([g for g, _ in listed]), pos=np.array([p for _, p in listed], float),
-        exclude=exclude))
+    return types.SimpleNamespace(
+        ncon=len(listed),
+        contact=types.SimpleNamespace(
+            geom=np.array([g for g, _ in listed]),
+            pos=np.array([p for _, p in listed], float),
+            exclude=exclude,
+        ),
+    )
 
 
 def test_contacts_match_by_pair_and_position_not_by_index():
@@ -101,7 +116,10 @@ def test_contacts_match_by_pair_and_position_not_by_index():
     ref = contacts(((1, 2), a), ((1, 2), b), ((3, 4), c))
     other = contacts(((4, 3), c), ((2, 1), b), ((2, 1), a))
     assert match_contacts(ref, other) == ({0: 2, 1: 1, 2: 0}, {})
-    assert match_contacts(ref, contacts(((2, 1), b))) == ({1: 0}, {(1, 2): (2, 1), (3, 4): (1, 0)})
+    assert match_contacts(ref, contacts(((2, 1), b))) == (
+        {1: 0},
+        {(1, 2): (2, 1), (3, 4): (1, 0)},
+    )
 
 
 def test_contacts_c_excludes_are_not_departures():
@@ -118,7 +136,10 @@ def departures(task, steps, every):
     port = port_model(model, ENV_CLS_MAP[task].xml_path.fget(None))
     models = {"metaworld": c_model(model), "same-model": c_model(port)}
     rng = np.random.default_rng(0)
-    return [stage_diff(models, W, port, W.io.put_model(port), s["state"], rng) for s in samples]
+    return [
+        stage_diff(models, W, port, W.io.put_model(port), s["state"], rng)
+        for s in samples
+    ]
 
 
 @pytest.fixture(scope="module")
@@ -138,8 +159,14 @@ def test_stages_without_contacts_agree_given_cs_inputs(push_departures):
     """Catches a Warp stage mapped to the wrong C stage, a field read back
     from the wrong place, or a Warp model put from other numbers than C's:
     kinematics, inertia and the smooth dynamics would depart."""
-    smooth = {"kinematics", "com_pos", "inertia", "transmission", "actuation",
-              "acceleration", "integrate"}
+    smooth = {
+        "kinematics",
+        "com_pos",
+        "inertia",
+        "transmission",
+        "actuation",
+        "acceleration",
+        "integrate",
+    }
     for departures in push_departures:
         assert not [d for d in departures["isolated"] if d and d["stage"] in smooth]
-

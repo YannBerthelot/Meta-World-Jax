@@ -54,8 +54,7 @@ def _by_pair(geoms, dists, normals) -> dict:
 
 
 def audit(task: str, episodes: int, steps: int, every: int, seed: int) -> list[dict]:
-    import metaworld.env_dict as env_dict
-    import metaworld.policies as policies
+    from metaworld import env_dict, policies
 
     from metaworld_mjx import make
     from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig

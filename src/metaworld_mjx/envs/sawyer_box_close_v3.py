@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import jax
 import jax.numpy as jnp
 from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
-from metaworld_mjx.envs._helpers import as_f32, sample_hstack_rand_vec, set_free_joint_xyz
+from metaworld_mjx.envs._helpers import (
+    as_f32,
+    sample_hstack_rand_vec,
+    set_free_joint_xyz,
+)
 from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
 from metaworld_mjx.utils import reward as reward_utils
 
@@ -41,7 +43,9 @@ class SawyerBoxCloseEnvV3(SawyerXYZEnv):
         obj_high = as_f32([0.05, 0.55, 0.02])
         goal_low = as_f32([-0.1, 0.7, 0.133])
         goal_high = as_f32([0.1, 0.8, 0.133])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def get_obj_pos(self, data: mjx.Data) -> jax.Array:
         return mjx_env.body_xpos(data, jnp.array(self._top_link_body_id))
@@ -77,7 +81,11 @@ class SawyerBoxCloseEnvV3(SawyerXYZEnv):
         # (sawyer_box_close_v3.py:124-126), which so starts at rest.
         data = mjx_env.step(model, data, jnp.array([-1.0, 1.0]), self.n_substeps)
         data = set_free_joint_xyz(
-            data, self._obj_qposadr, self._obj_qveladr, reset_state["obj_init_pos"], ndim=3
+            data,
+            self._obj_qposadr,
+            self._obj_qveladr,
+            reset_state["obj_init_pos"],
+            ndim=3,
         )
         return model, data, reset_state
 
@@ -104,7 +112,10 @@ class SawyerBoxCloseEnvV3(SawyerXYZEnv):
             hand[2] >= floor,
             1.0,
             reward_utils.tolerance(
-                floor - hand[2], bounds=(0.0, 0.01), margin=floor / 2.0, sigmoid="long_tail"
+                floor - hand[2],
+                bounds=(0.0, 0.01),
+                margin=floor / 2.0,
+                sigmoid="long_tail",
             ),
         )
         in_place = reward_utils.tolerance(
@@ -115,8 +126,13 @@ class SawyerBoxCloseEnvV3(SawyerXYZEnv):
         )
         ready = reward_utils.hamacher_product(above_floor, in_place)
         pos_error = (target_pos - lid) * jnp.array([1.0, 1.0, 3.0])
-        lifted = 0.2 * (lid[2] > 0.04).astype(jnp.float32) + 0.8 * reward_utils.tolerance(
-            jnp.linalg.norm(pos_error), bounds=(0.0, 0.05), margin=0.25, sigmoid="long_tail"
+        lifted = 0.2 * (lid[2] > 0.04).astype(
+            jnp.float32
+        ) + 0.8 * reward_utils.tolerance(
+            jnp.linalg.norm(pos_error),
+            bounds=(0.0, 0.05),
+            margin=0.25,
+            sigmoid="long_tail",
         )
         return ready, lifted
 

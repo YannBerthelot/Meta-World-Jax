@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import jax.numpy as jnp
+import jax
 from mujoco import mjx
 
 from metaworld_mjx.asset_paths import sawyer_xml_path

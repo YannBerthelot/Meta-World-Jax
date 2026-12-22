@@ -37,8 +37,7 @@ SLICES = {
 
 
 def reference_states(task: str, episodes: int, steps: int, every: int, seed: int):
-    import metaworld.env_dict as env_dict
-    import metaworld.policies as policies
+    from metaworld import env_dict, policies
 
     env = env_dict.ALL_V3_ENVIRONMENTS[task]()
     env._partially_observable = False
@@ -80,7 +79,9 @@ def reference_states(task: str, episodes: int, steps: int, every: int, seed: int
                     obs=obs.copy(), reward=float(reward), success=float(info["success"])
                 )
                 rows.append(before)
-        episodes_out.append({"rand_vec": rand_vec, "reset_obs": reset_obs, "rows": rows})
+        episodes_out.append(
+            {"rand_vec": rand_vec, "reset_obs": reset_obs, "rows": rows}
+        )
     return episodes_out
 
 
@@ -136,11 +137,15 @@ def main() -> None:
                 info = dict(state.info)
                 info["prev_obs"] = jnp.asarray(row["prev_obs"], jnp.float32)
                 info["path_length"] = jnp.asarray(row["t"], jnp.int32)
-                after = step(state.replace(data=data, info=info), jnp.asarray(row["action"]))
+                after = step(
+                    state.replace(data=data, info=info), jnp.asarray(row["action"])
+                )
                 gap = np.abs(np.asarray(after.obs, dtype=np.float64) - row["obs"])
                 gaps.append({k: float(gap[s].max()) for k, s in SLICES.items()})
                 reward_gaps.append(abs(float(after.reward) - row["reward"]))
-                success_flips += int((float(after.metrics["success"]) > 0.5) != (row["success"] > 0.5))
+                success_flips += int(
+                    (float(after.metrics["success"]) > 0.5) != (row["success"] > 0.5)
+                )
                 n += 1
         summary = {
             "task": arguments.task,
@@ -150,7 +155,9 @@ def main() -> None:
             "states": n,
             "reset_obs_gap_max": max(reset_gaps),
             "obs_gap_max": {k: max(g[k] for g in gaps) for k in SLICES},
-            "obs_gap_median": {k: float(np.median([g[k] for g in gaps])) for k in SLICES},
+            "obs_gap_median": {
+                k: float(np.median([g[k] for g in gaps])) for k in SLICES
+            },
             "reward_gap_max": max(reward_gaps),
             "reward_gap_median": float(np.median(reward_gaps)),
             "success_disagreements": success_flips,

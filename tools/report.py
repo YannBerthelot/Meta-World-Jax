@@ -86,8 +86,12 @@ def return_comparison(row: dict) -> dict:
     interval = welch(a, b)
     reachable = MAX_REWARD * row.get("steps", DEFAULT_STEPS)
     near_zero = abs(a["return_mean"]) < NEAR_ZERO * reachable
-    out = {"unit": "return" if near_zero else "%", "interval": None,
-           "verdict": None, "episodes_needed": None}
+    out = {
+        "unit": "return" if near_zero else "%",
+        "interval": None,
+        "verdict": None,
+        "episodes_needed": None,
+    }
     if interval is not None:
         scale = 1.0 if near_zero else 100 / abs(a["return_mean"])
         out["interval"] = tuple(scale * x for x in interval)
@@ -172,10 +176,12 @@ def same_policy(rows: list[dict]) -> str:
     if near_zero:
         lines += [
             "",
-            "Absolute: Meta-World's mean return is under 1% of the most an"
-            " episode can earn (10 a step), so a percentage of it would swing on"
-            " a few reward units; the difference is in return units and no"
-            " margin applies.",
+            (
+                "Absolute: Meta-World's mean return is under 1% of the most an"
+                " episode can earn (10 a step), so a percentage of it would swing on"
+                " a few reward units; the difference is in return units and no"
+                " margin applies."
+            ),
         ]
     return "\n".join(lines)
 
@@ -199,7 +205,8 @@ def drift(rows: list[dict]) -> str:
         cells = [f"{g['median']:.0e} ({g['max']:.0e})" if g else "" for g in gaps]
         f = r["first_object_step_above"]
         lines.append(
-            f"| {r['task']} | {r['actions']} | " + " | ".join(cells)
+            f"| {r['task']} | {r['actions']} | "
+            + " | ".join(cells)
             + f" | {first(f['1mm'])} | {first(f['1cm'])}"
             f" | {r['successes']['metaworld']} / {r['successes']['mjx']} of {r['episodes']} |"
         )
@@ -208,7 +215,8 @@ def drift(rows: list[dict]) -> str:
 
 def main() -> None:
     for path in sys.argv[1:]:
-        rows = [json.loads(line) for line in open(path)]
+        with open(path) as lines:
+            rows = [json.loads(line) for line in lines]
         print(f"<!-- {path} -->")
         if "first_object_step_above" in rows[0]:
             print(drift(rows))

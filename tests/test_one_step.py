@@ -39,9 +39,13 @@ def test_one_step_from_metaworld_states(task):
             info = dict(state.info)
             info["prev_obs"] = jnp.asarray(row["prev_obs"], jnp.float32)
             info["path_length"] = jnp.asarray(row["t"], jnp.int32)
-            after = step(state.replace(data=data, info=info), jnp.asarray(row["action"]))
+            after = step(
+                state.replace(data=data, info=info), jnp.asarray(row["action"])
+            )
             # Hand, gripper and objects; the gripper's opening carries the
             # cylinder-box contact difference (up to ~1.5e-2).
             np.testing.assert_allclose(after.obs[:18], row["obs"][:18], atol=2e-2)
             np.testing.assert_allclose(after.obs[36:], row["obs"][36:], atol=1e-6)
-            assert (float(after.metrics["success"]) > 0.5) == (row["success"] > 0.5), row["t"]
+            assert (float(after.metrics["success"]) > 0.5) == (row["success"] > 0.5), (
+                row["t"]
+            )

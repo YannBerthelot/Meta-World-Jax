@@ -73,7 +73,10 @@ def test_a_documented_change_is_recognised_only_at_its_value(reference):
     port = _float32(fields)
     port["opt.iterations"] = np.full_like(port["opt.iterations"], 6)
     [iterations] = compare(fields, port, model, {}, loaded=False)
-    assert (iterations["field"], iterations["class"]) == ("opt.iterations", "documented")
+    assert (iterations["field"], iterations["class"]) == (
+        "opt.iterations",
+        "documented",
+    )
     port["opt.iterations"] = np.full_like(port["opt.iterations"], 7)
     [other] = compare(fields, port, model, {}, loaded=False)
     assert other["class"] == "undocumented"
@@ -106,7 +109,9 @@ def test_only_sites_c_ignores_are_documented_as_rendering_only(reference):
     users and renders see and must stay undocumented; only a same-frame site,
     whose site_pos C never reads, is excused."""
     model, _ = reference
-    frame = {model.site(i).name: int(model.site_sameframe[i]) for i in range(model.nsite)}
+    frame = {
+        model.site(i).name: int(model.site_sameframe[i]) for i in range(model.nsite)
+    }
     excused = next(n for n, f in frame.items() if f in (1, 2))
     read = next(n for n, f in frame.items() if f not in (1, 2))
     assert site_note(TASK, model, [excused]) is not None

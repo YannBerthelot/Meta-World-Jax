@@ -49,8 +49,10 @@ STEPS = (np.arange(8) + 0.3) / 8
 
 
 def _staircase(points):
-    return [dict.fromkeys(FLAGS, 0.0) | {"reward": float(np.sum(STEPS < lam))}
-            for _, lam in points]
+    return [
+        dict.fromkeys(FLAGS, 0.0) | {"reward": float(np.sum(STEPS < lam))}
+        for _, lam in points
+    ]
 
 
 def test_bisection_counts_the_brackets_its_cap_drops():

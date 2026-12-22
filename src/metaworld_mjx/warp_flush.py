@@ -127,17 +127,27 @@ _SKIN_SEARCH = """    if wp.static(skinned):
 
 # (anchor in ccd_kernel_builder's source, its replacement)
 _EDITS = (
-    (_A1 := '  """Kernel builder for non-heightfield CCD collisions (no hfield args)."""\n',
-     _A1 + "  skinned = skinned_pair(geomtype1, geomtype2)\n"),
+    (
+        _A1
+        := '  """Kernel builder for non-heightfield CCD collisions (no hfield args)."""\n',
+        _A1 + "  skinned = skinned_pair(geomtype1, geomtype2)\n",
+    ),
     # The geoms as given (origin-shifted), before gjk_phase reshapes them.
-    (_A2 := "    geom2.pos = geom2.pos - origin\n",
-     _A2 + "    geom1_given = geom1\n    geom2_given = geom2\n    flushed = bool(False)\n"),
+    (
+        _A2 := "    geom2.pos = geom2.pos - origin\n",
+        _A2
+        + "    geom1_given = geom1\n    geom2_given = geom2\n    flushed = bool(False)\n",
+    ),
     # Where Warp is about to drop the pair: the search again on skinned geoms.
-    (_A3 := "    if dist >= gap and not is_collision_sensor:\n      return\n",
-     _SKIN_SEARCH + _A3),
+    (
+        _A3 := "    if dist >= gap and not is_collision_sensor:\n      return\n",
+        _SKIN_SEARCH + _A3,
+    ),
     # A kept flush pair is one contact: no polygon from GJK's simplex.
-    (_A4 := "      if not needs_epa and dist < margin and gjk_result.dim > 0:\n",
-     "      if flushed:\n        multiccd_idx = -1\n      el" + _A4[6:]),
+    (
+        _A4 := "      if not needs_epa and dist < margin and gjk_result.dim > 0:\n",
+        "      if flushed:\n        multiccd_idx = -1\n      el" + _A4[6:],
+    ),
 )
 
 _applied = False

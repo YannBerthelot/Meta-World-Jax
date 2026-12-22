@@ -10,7 +10,11 @@ from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
-from metaworld_mjx.envs._helpers import as_f32, sample_obj_only_rand_vec, set_state_forward
+from metaworld_mjx.envs._helpers import (
+    as_f32,
+    sample_obj_only_rand_vec,
+    set_state_forward,
+)
 from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
 from metaworld_mjx.utils import reward as reward_utils
 
@@ -82,7 +86,11 @@ class SawyerDrawerCloseEnvV3(SawyerXYZEnv):
         site_pos = model.site_pos.at[self._goal_site_id].set(goal_pos)
         model = model.replace(body_pos=body_pos, site_pos=site_pos)
         data = set_state_forward(
-            model, data, self._slide_qposadr, self._slide_qveladr, jnp.float32(-self._MAX_DIST)
+            model,
+            data,
+            self._slide_qposadr,
+            self._slide_qveladr,
+            jnp.float32(-self._MAX_DIST),
         )
         return model, data
 
@@ -125,12 +133,12 @@ class SawyerDrawerCloseEnvV3(SawyerXYZEnv):
         gripper_closed = jnp.clip(action[-1], 0.0, 1.0)
         reach = reward_utils.hamacher_product(reach, gripper_closed)
         reward = reward_utils.hamacher_product(reach, in_place)
-        reward = jnp.where(
-            target_to_obj <= self.TARGET_RADIUS + 0.015, 1.0, reward
-        )
+        reward = jnp.where(target_to_obj <= self.TARGET_RADIUS + 0.015, 1.0, reward)
         reward = reward * 10.0
         metrics = {
-            "success": (target_to_obj <= self.TARGET_RADIUS + 0.015).astype(jnp.float32),
+            "success": (target_to_obj <= self.TARGET_RADIUS + 0.015).astype(
+                jnp.float32
+            ),
             "near_object": (tcp_to_obj <= 0.01).astype(jnp.float32),
             "grasp_success": jnp.array(1.0),
             "grasp_reward": reach,

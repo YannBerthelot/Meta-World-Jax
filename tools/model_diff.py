@@ -117,7 +117,15 @@ ABSENT_REVIEWED = {
 #: Fields that hold asset file paths and their sizes: MuJoCo 4 records the
 #: resolved paths, and the port loads its own copies of Meta-World's assets
 #: from its package, so they differ by install location only.
-PATH_FIELDS = ("paths", "npaths", "nbuffer", "mesh_pathadr", "tex_pathadr", "hfield_pathadr", "skin_pathadr")
+PATH_FIELDS = (
+    "paths",
+    "npaths",
+    "nbuffer",
+    "mesh_pathadr",
+    "tex_pathadr",
+    "hfield_pathadr",
+    "skin_pathadr",
+)
 #: Field prefixes whose leading index is not mjOBJ_<PREFIX>.
 OBJECT_NAMES = {
     "jnt": "JOINT",
@@ -413,7 +421,11 @@ def exclusion_note(env, model: mujoco.MjModel) -> str | None:
     for obj, count in ((mujoco.mjtObj.mjOBJ_BODY, model.nbody), (mujoco.mjtObj.mjOBJ_GEOM, model.ngeom),
                        (mujoco.mjtObj.mjOBJ_SITE, model.nsite), (mujoco.mjtObj.mjOBJ_JOINT, model.njnt)):  # fmt: skip
         for i in range(count):
-            want = named.get(i, mujoco.mj_id2name(model, obj, i)) if obj == mujoco.mjtObj.mjOBJ_BODY else mujoco.mj_id2name(model, obj, i)
+            want = (
+                named.get(i, mujoco.mj_id2name(model, obj, i))
+                if obj == mujoco.mjtObj.mjOBJ_BODY
+                else mujoco.mj_id2name(model, obj, i)
+            )
             if mujoco.mj_id2name(port, obj, i) != want:
                 return None
     return "Contacts: excluded flush pairs " + ", ".join(f"{a}/{b}" for a, b in pairs)
@@ -439,7 +451,9 @@ def site_note(task: str, model: mujoco.MjModel, names: list) -> str | None:
     ignored = ignored_sites(task, model)[:, 0]
     if not all(ignored[model.site(n).id] for n in names):
         return None
-    return "Rendering only (docs/differences.md): markers, or same-frame sites C ignores"
+    return (
+        "Rendering only (docs/differences.md): markers, or same-frame sites C ignores"
+    )
 
 
 def diff_task(task: str, resets: int, seed: int) -> list[dict]:
@@ -467,7 +481,11 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
         ignored = ignored_sites(task, model)
         reset_gap = max(
             (
-                float(np.abs(reference[f] - episode[f])[m & ~(ignored if f == "site_pos" else False)].max(initial=0.0))
+                float(
+                    np.abs(reference[f] - episode[f])[
+                        m & ~(ignored if f == "site_pos" else False)
+                    ].max(initial=0.0)
+                )
                 for f, m in moved.items()
                 if f in episode
             ),
@@ -493,7 +511,11 @@ def diff_task(task: str, resets: int, seed: int) -> list[dict]:
                     why = site_note(task, model, names)
                     if why:
                         d["class"], d["note"] = "documented", why
-                if excluded and d["class"] == "undocumented" and d["field"].startswith(EXCLUSION_FIELDS):
+                if (
+                    excluded
+                    and d["class"] == "undocumented"
+                    and d["field"].startswith(EXCLUSION_FIELDS)
+                ):
                     d["class"], d["note"] = "documented", excluded
             absent = [d for d in found if d["class"] == "absent"]
             first = i == 0

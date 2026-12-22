@@ -50,7 +50,9 @@ class SawyerPickOutOfHoleEnvV3(SawyerXYZEnv):
         obj_high = as_f32([0.0, 0.75, 0.02])
         goal_low = as_f32([-0.1, 0.5, 0.15])
         goal_high = as_f32([0.1, 0.6, 0.3])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def get_obj_pos(self, data: mjx.Data) -> jax.Array:
         return mjx_env.body_xpos(data, jnp.array(self._obj_body_id))

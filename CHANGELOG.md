@@ -1,14 +1,20 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0
 
 First version as metaworld-mjx, forked from MTCWorldMJX 0.4.0 (its PyPI
 source distribution, imported unmodified as the first commit). The reference
-is Meta-World 3.1.2 on MuJoCo 3.10. Against it, on 50 tasks at 256 episodes a
-side, the expert's success is equivalent within ±5 points on 45 tasks and
-different on none, and its return within ±5% on 40 tasks and different on 3
-(docs/checks.md has per-task numbers, and why a lone "different" among 50 is
-not a finding). Known differences: docs/differences.md.
+is Meta-World 3.1.2 on C MuJoCo 4.1; the port runs on MuJoCo Warp 4.1. Run
+from Meta-World's own reset vectors, 256 episodes a task on all 50 tasks, the
+expert's success is equivalent within ±5 points on every task and its return
+within ±5% on 48, the other 2 intervals containing zero. One step from
+Meta-World's states (25,000 states) never flips the success flag.
+docs/checks.md has per-task numbers, and why a lone "different" among 50 is
+not a finding; known differences are in docs/differences.md.
+
+Requirements: Python 3.11 or later, MuJoCo 4.1 with MuJoCo Warp
+(`mujoco-mjx[warp]`). Upgrade: on Python 3.10 metaworld-mjx does not
+install, as MuJoCo 4 needs 3.11.
 
 Results change against MTCWorldMJX 0.4.0 on these tasks. "Upgrade" says what
 to do where your code or results depend on the old behaviour.
@@ -47,20 +53,37 @@ Resets:
   that changes the start state. Upgrade: first observations, and so
   trajectories from a given reset vector, move on those 9 tasks.
 - Given Meta-World's reset vector, the first observation agrees to a median of
-  2.0e-7 over the 50 tasks (disassemble-v3 and box-close-v3, where something is
+  1.9e-7 over the 50 tasks (disassemble-v3 and box-close-v3, where something is
   knocked, are the exceptions; docs/differences.md).
 
-Physics (MuJoCo Warp patched to follow C MuJoCo 3.10; docs/differences.md):
+Physics (MuJoCo Warp 4.1 brought back to C MuJoCo 4.1's results;
+docs/differences.md):
 
-- A box on a cylinder takes C's multi-point contact search (Warp had one
-  contact where C has up to five), Warp's GJK and EPA start follow C's on
-  shallow contacts, box-box contacts follow C's, Meta-World's 1 mm gripper
-  margins are kept (they were zeroed), and the hand's weld to its mocap target
-  follows C's reference acceleration. Pad grasps of cylinders are no longer
-  about 5 mm tighter than Meta-World's. Upgrade: returns on the grasping tasks
-  move (docs/checks.md has them task by task); a patch applies only on the
-  MuJoCo version it was written for (3.10), and the margins fall back to zero,
-  with a warning, if one does not.
+- Two patches to MuJoCo Warp, each rebuilt from Warp's own source with
+  anchored edits and applied only on MuJoCo 4.1: shallow overlaps of curved
+  geoms that Warp's float32 GJK drops are kept as C keeps them
+  (`warp_flush`), and a cylinder's side edge is placed as C places it
+  (`warp_cylinder_edge`; a pad on coffee-push's mug kept two contacts where C
+  keeps one, and the mug no longer stays gripped where Meta-World's slips:
+  coffee-push-v3's expert return was 78% above Meta-World's). Five patches
+  written for MuJoCo 3.10 are gone, because Warp 4.1 does what they did:
+  C's multi-point contact search, GJK and EPA's start, box-box contacts,
+  Meta-World's 1 mm gripper margins and the weld's reference acceleration.
+  Upgrade: returns on the grasping tasks move (docs/checks.md has them task
+  by task); a patch that does not match the installed Warp fails loudly
+  rather than apply.
+- plate-slide-v3, -back, -side, -back-side: the puck's contacts with the
+  table are excluded. The puck slides flush on the table, and C gives those
+  contacts no force; float32 Warp put the puck 14 nm into the table and gave
+  it the table's friction.
+- push-v3, push-wall-v3 (the puck's height and goal) and peg-insert-side-v3
+  (the peg head Meta-World reads at reset): the value Meta-World reads after
+  its hand settle is measured once with C MuJoCo on Meta-World's own model
+  when the task is built, so it is C 4.1's to float32 rounding. C runs
+  nowhere else.
+- `SawyerXYZConfig(deterministic=True)`: MuJoCo Warp's deterministic mode, so
+  a run on a GPU repeats bit for bit, at 0.44-0.57 times the default speed.
+  Off by default.
 - Fixed geometry is placed at full float32 precision after a reset; on a GPU
   it was rounded to TF32, up to 0.24 mm off in 33 of 50 tasks.
 - A step that runs out of MuJoCo Warp's room for contacts (`naconmax`, one
@@ -89,5 +112,5 @@ MT and ML benchmarks and vector environments:
 - `VectorEnv(num_envs=1)` traces.
 
 Also: model files are Meta-World 3.1.2's byte for byte; Continual World
-removed; MuJoCo pinned to 3.10; checks against Meta-World in `tests/` and
+removed; MuJoCo pinned to 4.1; checks against Meta-World in `tests/` and
 `tools/` (docs/checks.md); known differences in docs/differences.md.

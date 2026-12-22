@@ -72,7 +72,7 @@ def test_object_position_columns_are_metaworlds():
     """Catches PARTS["object_positions"] taking quaternion columns: Meta-World
     observes hand (3), gripper (1), then per object its position (3) and
     quaternion (4); the positions must equal its own _get_pos_objects()."""
-    import metaworld.env_dict as env_dict
+    from metaworld import env_dict
 
     from drift import PARTS
 
