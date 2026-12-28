@@ -1,8 +1,10 @@
 # Where metaworld-mjx differs from Meta-World
 
-Meta-World 3.1.2, on MuJoCo 3.10's C library, is the reference: its model
+Meta-World 3.1.2, on MuJoCo 4.1's C library, is the reference: its model
 files, unmodified, and its task code translated to JAX. This page is true at
-commit `973aff4`, where the full recheck ran. It lists what still differs and
+commit `9c522e7`, where the full recheck on MuJoCo 4.1 ran, with the fixes
+up to `310505f`; figures marked 3.10 are from the previous recheck, at
+`973aff4`. It lists what still differs and
 why, then what was fixed and by how much. The measured effect of each is in
 [checks.md](checks.md); read that page's "How to read the verdicts" first,
 since a lone "different" among 50 tasks is not a finding on its own.
@@ -20,12 +22,14 @@ checks were written from scratch against Meta-World.
 ## The oracle's MuJoCo version
 
 Meta-World 3.1.2 pins MuJoCo 3.3.0 on Python below 3.14; the checks run it on
-3.10, the engine release the port is built on. Meta-World's own results move
-with that release: between 3.3.0 and 3.10 its expert's return changes by 10%
-or more on 10 tasks (hammer-v3 +35%, coffee-push-v3 -34%, stick-pull-v3 -33%,
-stick-push-v3 -32%, plate-slide-side-v3 +30%, button-press-wall-v3 -24%,
-sweep-into-v3 -18%, and three more; checks.md). If you compare results with
-Meta-World's, state its MuJoCo version.
+4.1, the engine release the port is built on. Meta-World's own results move
+with that release: between 3.3.0 and 4.1 its expert's return changes by 10%
+or more on 9 tasks (plate-slide-side-v3 +39%, door-unlock-v3 +30%,
+stick-push-v3 -29%, sweep-into-v3 -23%, button-press-v3 -22%, and four more),
+and its success rate by more than chance on 5 (shelf-place-v3 248 to 228 of
+256, and four more; checks.md, "Meta-World's own spread between MuJoCo
+releases"). If you compare results with Meta-World's, state its MuJoCo
+version.
 
 ## Physics: MuJoCo Warp only, float32
 
@@ -62,9 +66,11 @@ the CPU, slowly.
   Warp 4.1 adds one, `opt.deterministic = DeterminismType.ALL` (sorted contacts,
   canonical constraint rows, order-invariant atomics; upstream issues 562 and
   1925), with an open issue under CUDA graph capture at 1,024 worlds or more
-  (2090). Using it means moving this package, and its oracle, to MuJoCo 4.1.
-  For bitwise repeatable runs today, use Warp's CPU backend
-  (`JAX_PLATFORMS=cpu`).
+  (2090). The port, on 4.1, offers it as an opt-in,
+  `SawyerXYZConfig(deterministic=True)`, off by default for speed (checks.md,
+  "Speed"). The run-to-run figures above are from 3.10; the 4.1 rerun, with
+  and without the mode, is queued at `f849761`. Warp's CPU backend
+  (`JAX_PLATFORMS=cpu`) repeats bit for bit either way.
 
 ## Contacts
 
@@ -138,34 +144,39 @@ the CPU, slowly.
 
 ## Unexplained
 
-- **push-back-v3 and stick-pull-v3 returns, window-open-v3 slightly.** At 256
-  episodes, three tasks have a return interval that excludes 0: push-back-v3
-  -10.4% (-19.7% to -1.1%), stick-pull-v3 -15.1% (-25.4% to -4.8%) and
-  window-open-v3 -2.7% (-5.3% to -0.1%). About 5 of 50 are expected by chance
-  at 90%. Success rates agree on all three. One step from Meta-World's states
-  agrees (largest reward gaps 1.5e-5, 5.8e-4 and 3.2e-3); Meta-World's own
-  return on stick-pull-v3 moves -33% between MuJoCo 3.3.0 and 3.10, and by
-  +1.9% and +0.9% on the other two. push-back-v3's median steps to success are
-  84 against 89. No cause is known for any; the noise floor (to be added) is
-  the next reference.
-- **Success is not shown equal on 5 tasks** (box-close-v3, door-open-v3,
-  soccer-v3, stick-pull-v3, sweep-into-v3): the intervals contain 0 and are
-  wider than ±5 points. That is power, not a difference found.
-- **Returns not shown equal on 7 tasks** (box-close-v3, coffee-push-v3,
-  lever-pull-v3, plate-slide-back-side-v3, shelf-place-v3, soccer-v3,
-  sweep-into-v3), for the same reason; 116 to 1,646 episodes a side would be
-  needed for ±5% (checks.md).
+At `9c522e7` (MuJoCo 4.1, 256 episodes a side, default solver; checks.md):
+
+- **window-open-v3's return** is the one interval that excludes 0: -2.9%
+  (-5.6% to -0.3%). Paired, from the same reset vectors, it is -0.01% to
+  +0.00%, and one step from Meta-World's states agrees to 1.3e-5: the unpaired
+  gap is the spread between two sets of resets.
+- **Success on hand-insert-v3 and box-close-v3** excludes 0 unpaired (244
+  against 251, 248 against 240 of 256); paired, -0.003 to +0.010 and -0.024 to
+  +0.008. Meta-World's own result on these two moved by 12 and 23 episodes of
+  256 between C 3.10 and C 4.1, on the same resets.
+- **push-back-v3**: return -4.9% (-15.6% to +5.8%) unpaired, -6.93% to
+  +1.35% paired, neither inside ±5% nor different from 0; median steps to
+  success 85 against Meta-World's 90, the one task whose median differs by
+  more than 4. One step agrees to 2.9e-4. **Open**, cause not found.
+- **Success not shown equal on 4 tasks** (door-open-v3, soccer-v3,
+  stick-pull-v3, sweep-into-v3): the intervals contain 0 and are wider than
+  ±5 points. The width comes from power, not a difference found.
+- **Returns not shown equal on 9 tasks** (box-close-v3, coffee-push-v3,
+  lever-pull-v3, plate-slide-back-side-v3, push-back-v3, shelf-place-v3,
+  soccer-v3, stick-pull-v3, sweep-into-v3), for the same reason; 294 to 1,473
+  episodes a side would be needed for ±5% (checks.md).
 
 ## Solver
 
 Meta-World's models ask for Newton's solver with 50 iterations, 50 line-search
 iterations and a tolerance of 1e-10. `make()` defaults to 6 and 6, for speed;
 pass `SawyerXYZConfig(solver_iterations=50, ls_iterations=50)` for
-Meta-World's. At 256 episodes on 50 tasks the two settings give the same
-success verdicts (45 equivalent, 5 not shown, 0 different) and the same return
-verdicts but for one task on the edge of its margin (disassemble-v3, lower
-bound -5.006%); one step from Meta-World's states gives the same values (from
-its warm start, Newton converges well within 6 iterations). Since 6 iterations
+Meta-World's. At 256 episodes on 50 tasks (4.1, `9c522e7`) the two settings
+give the same verdicts but on three tasks, each at the edge of an interval:
+box-close-v3's success (different on `default`, the interval ending at
+-0.0001; not shown equal on `metaworld`), shelf-place-v3's success and
+peg-unplug-side-v3's return (not shown equal on `metaworld` only); one step from Meta-World's states gives the same values (from
+Meta-World's warm start, Newton converges well within 6 iterations). Since 6 iterations
 is the intended limit, the port turns off MuJoCo Warp's warning that the solver
 reached it (`opt._impl.warn_overflow`, the ITERATIONS bit); its other overflow
 warnings stay on.
