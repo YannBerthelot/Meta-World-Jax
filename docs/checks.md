@@ -15,9 +15,9 @@ NVIDIA L40S for MuJoCo Warp, C MuJoCo on the CPU, JAX 0.12.1, warp-lang
 run it on 4.1 with the repository's dependency override). The "3.10"
 columns are the previous recheck at `973aff4` (JAX 0.12.1, warp-lang 1.13.0,
 MuJoCo 3.10.0); its paired expert and float32 floor are at `5fc93d8`. Some
-checks were not rerun at `9c522e7` and say so: the speed section (3.10), the
-task trace, the reset surveys, the islands check, the run-to-run check and
-Meta-World's 3.3.0 against 3.10 comparison. The raw rows record their commit,
+checks were not rerun at `9c522e7` and say so: the task trace, the reset
+surveys, the islands check and the run-to-run check (queued at `f849761`).
+The speed section is at `c822522`, on 4.1. The raw rows record their commit,
 device and versions.
 
 ## How to read the verdicts
@@ -827,7 +827,7 @@ push-v3 only, not repeated on 4.1.
 Meta-World 3.1.2 pins MuJoCo 3.3.0 on Python below 3.14 and allows any 3.x on
 3.14. We now check against it on 4.1, the release the port's engine is (3.10
 until `973aff4`). How far does Meta-World's own expert move between releases?
-First 3.3.0 against 3.10, not rerun on 4.1:
+First 3.3.0 against 3.10:
 `tools/mujoco_versions.py compare`, `docs/data/metaworld-mujoco330-c6c4414.jsonl`
 against `metaworld-mujoco310-c6c4414.jsonl`, bob CPU, 256 episodes, seed 0,
 the same goals episode for episode.
@@ -861,6 +861,25 @@ Then 3.10 against 4.1, the move this recheck made: the Meta-World side of
   252 to 247, peg-unplug-side-v3 253 to 248.
 - Median steps to success move by 5 or more on 4 tasks: coffee-pull-v3 86 to 80,
   disassemble-v3 116 to 98, bin-picking-v3 118 to 123, box-close-v3 107 to 120.
+
+Last, 3.3.0 against 4.1 directly, the move between the release Meta-World pins
+and the release this port checks against: `tools/mujoco_versions.py compare`,
+`metaworld-mujoco330-c6c4414.jsonl` against the Meta-World side of the default
+rows of `same-policy-gpu-9c522e7.jsonl` (256 episodes, seed 0, the same goals
+episode for episode).
+
+- Returns move by 10% or more on 9 tasks: plate-slide-side-v3 +39.0%,
+  door-unlock-v3 +29.5%, stick-push-v3 -28.6%, sweep-into-v3 -22.9%,
+  button-press-v3 -22.0%, coffee-push-v3 -16.3%, pick-out-of-hole-v3 +14.6%,
+  stick-pull-v3 -14.6%, button-press-wall-v3 -11.3%; by 5 to 10% on 3 more:
+  handle-press-side-v3 -8.3%, push-v3 +6.4%, button-press-topdown-v3 -5.3%.
+  hammer-v3, +34.8% from 3.3.0 to 3.10, is back within 1.4% of 3.3.0 on 4.1.
+- Success intervals exclude 0 on 5 tasks: shelf-place-v3 248 to 228 of 256,
+  box-close-v3 232 to 248, hand-insert-v3 254 to 244, peg-insert-side-v3 255
+  to 247, push-back-v3 250 to 255.
+- Median steps to success move by 5 or more on 6 tasks: door-lock-v3 66 to
+  117, stick-push-v3 75 to 33, disassemble-v3 116.5 to 98, peg-unplug-side-v3
+  105.5 to 90.5, box-close-v3 107 to 120, bin-picking-v3 115 to 123.
 
 So on these tasks "Meta-World's return" depends on its MuJoCo release by tens
 of percent. We use 4.1 because it is the port's engine release and the one
@@ -1160,9 +1179,8 @@ RAM and 1.8 GB of GPU memory.
 - The MT and ML benchmarks' goals and task lists are checked (test suite); a
   learning comparison on them is not.
 - Long open-loop drift beyond 500 steps; more than 8 episodes of drift.
-- On 4.1: the speed section, the task trace, the reset surveys, the islands
-  check, the run-to-run check, and Meta-World's own change between 3.3.0 and
-  4.1 (only 3.10 to 4.1 is measured).
+- On 4.1: the task trace, the reset surveys, the islands check and the
+  run-to-run check (queued at `f849761`).
 
 ## Rerunning
 
