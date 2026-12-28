@@ -24,7 +24,8 @@ import time
 import jax
 import numpy as np
 
-from same_policy import _commit, _environment
+from checkout import committed
+from same_policy import _environment
 
 
 def rollout(env, worlds: int, steps: int):
@@ -48,9 +49,13 @@ def rollout(env, worlds: int, steps: int):
 
 def compare(task: str, worlds: int, args) -> dict:
     from metaworld_mjx import MT1
+    from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig
     from metaworld_mjx.playground import PlaygroundTask
 
-    run = rollout(PlaygroundTask(MT1(task, seed=0).train_tasks), worlds, args.steps)
+    config = SawyerXYZConfig(deterministic=args.deterministic)
+    run = rollout(
+        PlaygroundTask(MT1(task, seed=0, config=config).train_tasks), worlds, args.steps
+    )
     key = jax.random.PRNGKey(args.seed)
     began = time.time()
     runs = [np.asarray(run(key)) for _ in range(args.repeats)]  # (steps, worlds, nq)
@@ -74,8 +79,9 @@ def compare(task: str, worlds: int, args) -> dict:
         "max_qpos_gap_at_end": float(max((g[-1].max() for g in gaps), default=0.0)),
         "digests": [hashlib.sha256(r.tobytes()).hexdigest()[:16] for r in runs],
         "seconds": round(time.time() - began, 1),
+        "deterministic": args.deterministic,
         "xla_flags": os.environ.get("XLA_FLAGS", ""),
-        "commit": _commit(),
+        "commit": committed(),
         **_environment(),
     }
 
@@ -87,8 +93,12 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=500)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--deterministic", action="store_true", help="MuJoCo Warp's deterministic mode"
+    )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
+    committed()  # before the run: a refusal costs nothing
     for task in args.tasks:
         for worlds in args.worlds:
             row = compare(task, worlds, args)
