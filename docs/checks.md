@@ -14,9 +14,10 @@ NVIDIA L40S for MuJoCo Warp, C MuJoCo on the CPU, JAX 0.12.1, warp-lang
 1.19.0, MuJoCo 4.1.0, Meta-World 3.1.2 (which pins MuJoCo 3.3.0; the checks
 run it on 4.1 with the repository's dependency override). The "3.10"
 columns are the previous recheck at `973aff4` (JAX 0.12.1, warp-lang 1.13.0,
-MuJoCo 3.10.0); its paired expert and float32 floor are at `5fc93d8`. Some
-checks were not rerun at `9c522e7` and say so: the task trace, the reset
-surveys, the islands check and the run-to-run check (queued at `f849761`).
+MuJoCo 3.10.0); its paired expert and float32 floor are at `5fc93d8`. The task
+trace, the reset sequence, the islands check and the CPU run-to-run check
+ran on 4.1 at `f849761`; the 64-draw reset survey and the GPU run-to-run
+check are queued there.
 The speed section is at `c822522`, on 4.1. The raw rows record their commit,
 device and versions.
 
@@ -729,8 +730,8 @@ match, geom margins included. The largest reset gap of a model field is 5.7e-6
 
 ## Task code, traced
 
-`tools/task_trace.py`, `docs/data/task-trace-4f1ffd2.jsonl`. Not rerun at
-`9c522e7`: the rows are from `4f1ffd2`, on C MuJoCo 3.10. The physics is
+`tools/task_trace.py`, `docs/data/task-trace-f849761.jsonl` (C MuJoCo 4.1,
+at `f849761`) and `task-trace-4f1ffd2.jsonl` (C 3.10, at `4f1ffd2`). The physics is
 the input boundary: C MuJoCo computes each state's kinematics, contacts and
 constraint forces, and both sides' task code (Meta-World's `evaluate_state`
 and observation, the port's `_get_obs` and `compute_reward`, in float64) reads
@@ -738,14 +739,23 @@ the same arrays. From each of Meta-World's expert states, segments in joint
 space are sampled; every jump of a flag (success, near_object, grasp_success)
 or of the reward is located by bisection on each side and the two locations
 compared, and both sides are compared 3 micrometres either side of each edge.
-At `4f1ffd2`: 50 tasks, 219,517 states, 12,920 jumps on Meta-World's side,
-**0 unmatched** on the port's, none dropped (bracket cap 16,384). Largest
-gaps over the tasks: observation 3.0e-8, reward 1.8e-6 (dial-turn-v3),
-success 0; the tool recorded 0 disagreements. Reset draws (2,000 a task): the
-port's bounds are Meta-World's to 1.2e-7, the smallest Kolmogorov-Smirnov p
-over the tasks is 0.013, and none of the port's draws is one Meta-World's
-rejection loop would redraw. (Before 5664c1d, 29 of 100,000 sweep-into-v3
-draws were refused by Meta-World.)
+At `f849761`, on 4.1: 50 tasks, 219,150 states, 12,791 jumps on Meta-World's
+side, **0 unmatched** on the port's, none dropped (largest bracket count
+11,032, cap 16,384). Largest gaps over the tasks: observation 3.0e-8
+(door-close-v3), reward 1.5e-6 (dial-turn-v3), success 0; the tool recorded 0
+disagreements. `grasp_success` differs on 14 tasks, as on 3.10: the port does
+not reproduce that diagnostic (differences.md), so the tool counts it and
+leaves it out of the disagreements. Reset draws (2,000 a task): the port's
+bounds are Meta-World's to 1.2e-7, the smallest Kolmogorov-Smirnov p over the
+tasks is 0.013 (assembly-v3), and none of the 10,000 port draws tested is one
+Meta-World's rejection loop would redraw. At 16 reset vectors a task the first
+observation agrees to a median of 2.5e-7; the largest gaps are disassemble-v3
+(7.7e-3) and door-lock-v3 (2.5e-4), then 1.3e-4 or less.
+
+At `4f1ffd2`, on 3.10, the same check gave 219,517 states, 12,920 jumps,
+0 unmatched, observation 3.0e-8, reward 1.8e-6 and the same reset figures.
+(Before 5664c1d, 29 of 100,000 sweep-into-v3 draws were refused by
+Meta-World.)
 
 At `9c522e7` the test that holds the port's reset draws to Meta-World's
 (`tests/test_task_trace.py`) fails on one value: peg-insert-side-v3's
@@ -764,9 +774,10 @@ and the goal space.
 
 ## Resets
 
-Only the one-step reset row (above) was measured on 4.1. The surveys after it
-(64 draws, the reset sequence, the door reset) ran on C 3.10 at earlier
-commits and were not repeated.
+On 4.1: the one-step reset row (above), the reset draws of the task trace
+(above) and the reset sequence (below, at `f849761`). The 64-draw gap survey
+on 4.1, with the arm joints, is queued for a GPU at `f849761`; the door reset
+ran on C 3.10 and was not repeated.
 
 **One reset, first observation.** The "Reset" row of the one-step table above:
 given Meta-World's reset vector, the first observation agrees to a median (over
@@ -780,7 +791,18 @@ claim that the first observation is within 1.8e-3 does not hold over 64 draws.
 
 **Reset sequence.** `tools/reset_sequence.py` runs Meta-World's reset (a
 `reset_model`, `mj_resetData`, then a second `reset_model`) against a single
-`reset_model`, in C, 50 tasks, 64 draws, seed 0. 35 tasks are bitwise
+`reset_model`, in C, 50 tasks, 64 draws, seed 0.
+
+On 4.1 (`docs/data/reset-sequence-f849761.jsonl`) the split is the one 3.10
+gave, task for task: 35 tasks bitwise identical either way, the same 9 tasks
+differing in the start (largest gaps: peg-unplug-side's plug velocity 28.8,
+disassemble 1.68 and box-close 0.18 in position, door-lock 1.07 and
+door-unlock 0.75 in velocity), and the same 6 whose largest gap is in the
+first observation (0.05 to 0.20). The port's sequence (Meta-World's reset with
+the first call's hand settle skipped) is bitwise identical to Meta-World's
+own reset on all 50 tasks.
+
+On 3.10: 35 tasks are bitwise
 identical either way; 9 differ in the start (box-close, disassemble,
 door-lock, door-unlock, handle-press, handle-pull, handle-press-side,
 handle-pull-side, peg-unplug-side); 6 differ only in the first observation's
@@ -815,12 +837,22 @@ fell from 7.6e-3 to 1.3e-3 and `init_tcp`'s from 1.0e-2 to 1.4e-3 (16 draws).
 
 ## Islands
 
-`tools/islands.py`, `docs/data/islands-push-v3.jsonl`. Warp solves the whole
-scene at once rather than per island (`mjDSBL_ISLAND`). Meta-World's expert on
-push-v3 in C MuJoCo, 64 episodes, with and without the flag: mean return 4434.2
-on both, 64 of 64 successes on both, median 59.5 steps on both, and 62 of 64
-episodes bit-identical. Run on a CPU Mac at commit `a2355fd`, on C MuJoCo 3.10;
-push-v3 only, not repeated on 4.1.
+`tools/islands.py`, `docs/data/islands-f849761.jsonl`. Warp solves the whole
+scene at once rather than per island (`mjDSBL_ISLAND`). Meta-World's expert in
+C MuJoCo 4.1, with and without the flag, 50 tasks, 64 episodes a task, at
+`f849761`: successes are equal on every task, and the median episode length
+differs on one task (disassemble-v3, 98.5 against 99.5 steps). Mean return moves
+by 1% or more on 3 tasks: coffee-push-v3 -2.1%, box-close-v3 +1.8%,
+peg-unplug-side-v3 +1.3%; it moves by under 0.1% on the other 47. 1,244 of the
+3,200 episodes are bit-identical, and all 64 are on 8 tasks: island splitting
+changes the order of the solver's sums, and a contact-rich episode then
+diverges, as between two MuJoCo releases (below), without moving the
+outcome. Each side is one run on the same reset vectors; the return
+shifts were not tested against the episode spread.
+
+On push-v3 alone, on a CPU Mac at `a2355fd` on C 3.10
+(`docs/data/islands-push-v3.jsonl`): mean return 4434.2 on both, 64 of 64
+successes on both, median 59.5 steps on both, 62 of 64 episodes bit-identical.
 
 ## Meta-World's own spread between MuJoCo releases
 
@@ -1015,8 +1047,12 @@ above. **Open.**
 
 ## Run to run on a GPU
 
-Measured at `4181be3` on MuJoCo 3.10 and not repeated on 4.1, which has an
-opt-in deterministic mode (`SawyerXYZConfig.deterministic`, differences.md).
+On 4.1, at `f849761`, on the CPU (`docs/data/repeat-cpu-f849761.jsonl`): reach-v3,
+push-v3 and drawer-open-v3, 1 and 16 worlds, 500 steps, 3 repeats: every run
+repeated bit for bit. The GPU rows on 4.1, with and without the opt-in
+deterministic mode (`SawyerXYZConfig.deterministic`, differences.md), are
+queued at `f849761`. The rest of this section was measured at `4181be3` on
+MuJoCo 3.10.
 
 `tools/repeat.py`, `docs/data/repeat-gpu-4181be3-{a,b,c}.jsonl`,
 `repeat-cpu-4181be3-{a,b}.jsonl`. The same fixed keys and random actions,
@@ -1179,8 +1215,8 @@ RAM and 1.8 GB of GPU memory.
 - The MT and ML benchmarks' goals and task lists are checked (test suite); a
   learning comparison on them is not.
 - Long open-loop drift beyond 500 steps; more than 8 episodes of drift.
-- On 4.1: the task trace, the reset surveys, the islands check and the
-  run-to-run check (queued at `f849761`).
+- On 4.1: the 64-draw reset survey with the arm joints, and run to run on a
+  GPU with and without the deterministic mode (both queued at `f849761`).
 
 ## Rerunning
 

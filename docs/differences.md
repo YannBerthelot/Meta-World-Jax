@@ -68,9 +68,9 @@ the CPU, slowly.
   1925), with an open issue under CUDA graph capture at 1,024 worlds or more
   (2090). The port, on 4.1, offers it as an opt-in,
   `SawyerXYZConfig(deterministic=True)`, off by default for speed (checks.md,
-  "Speed"). The run-to-run figures above are from 3.10; the 4.1 rerun, with
-  and without the mode, is queued at `f849761`. Warp's CPU backend
-  (`JAX_PLATFORMS=cpu`) repeats bit for bit either way.
+  "Speed"). The GPU run-to-run figures above are from 3.10; the 4.1 GPU rerun,
+  with and without the mode, is queued at `f849761`. Warp's CPU backend
+  (`JAX_PLATFORMS=cpu`) repeats bit for bit, rechecked on 4.1 at `f849761`.
 
 ## Contacts
 
@@ -89,10 +89,12 @@ the CPU, slowly.
   search (below) runs for the pairs C runs it on with native CCD on.
 - **Islands off.** Warp solves the whole scene at once, not per island:
   `mujoco/mjx/_src/io.py:275` sets `mjDSBL_ISLAND` when mujoco_warp's
-  `ENABLE_ISLANDS` is False. On C MuJoCo with and without the flag,
-  Meta-World's expert on push-v3 gives the same mean return, success count and
-  median steps; 62 of 64 episodes are bit-identical (`tools/islands.py`). Only
-  push-v3 was run.
+  `ENABLE_ISLANDS` is False. On C MuJoCo 4.1 with and without the flag,
+  Meta-World's expert on all 50 tasks (64 episodes each, `f849761`) gives equal
+  success counts on every task; mean return moves by 1% or more on 3 tasks
+  (coffee-push -2.1%, box-close +1.8%, peg-unplug-side +1.3%) and the median
+  steps on one (disassemble, by 1 step). 1,244 of 3,200 episodes are
+  bit-identical (`tools/islands.py`, checks.md "Islands").
 - **Room for contacts and constraints.** MuJoCo Warp gives all the
   environments stepped at once one buffer of `naconmax` contact slots, and each
   environment `njmax` constraint rows; what does not fit is dropped, with only
