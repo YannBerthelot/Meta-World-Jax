@@ -775,9 +775,22 @@ and the goal space.
 ## Resets
 
 On 4.1: the one-step reset row (above), the reset draws of the task trace
-(above) and the reset sequence (below, at `f849761`). The 64-draw gap survey
-on 4.1, with the arm joints, is queued for a GPU at `f849761`; the door reset
-ran on C 3.10 and was not repeated.
+(above), the 64-draw gap survey and the reset sequence (both below, at
+`f849761`). The door reset ran on C 3.10 and was not repeated.
+
+**64 resets per task, on 4.1.** `docs/data/reset-gaps-f849761.jsonl` (GPU,
+`f849761`, 50 tasks, 64 draws, seed 0): the port's start against Meta-World's
+on C 4.1, given the same reset vector, over the first observation, the hand
+and every joint (arm included). The median over tasks of each task's largest
+gap is 2.3e-7 in the first observation, 4.5e-6 in joint positions and 1.9e-5
+in joint velocities. The tasks that stand out are the ones where a reset
+knocks something: disassemble-v3 (4.2e-2 in the nut's position, 10 draws of 64
+over 1e-3), box-close-v3 (3.4e-3, 2 draws), and peg-unplug-side-v3's plug
+velocity (9.7 rad/s at most, 34 draws over 1e-3). Elsewhere joint positions
+are within 1.8e-4 and joint velocities within 1.4e-2 (handle-press and
+handle-pull; 5.1e-3 on the three coffee tasks, where every draw is over 1e-3).
+The hand is within 4.9e-5 on every task. Before the weld fix, on 3.10, the arm
+was 4.2e-3 rad and 3.9e-2 rad/s off (below).
 
 **One reset, first observation.** The "Reset" row of the one-step table above:
 given Meta-World's reset vector, the first observation agrees to a median (over
@@ -827,7 +840,8 @@ The nut and the lid figures above are from 3.10.
 
 **Left open**: the arm is not settled at reset on every task (Meta-World's wrist
 moves up to 1.7 rad/s; before the weld fix the port's joints were 4.2e-3 rad
-and 3.9e-2 rad/s off, the hand within 1.5e-4; not remeasured since); `qacc_warmstart`, `ctrl`
+and 3.9e-2 rad/s off, the hand within 1.5e-4; on 4.1 the port follows that
+motion to within the gaps above); `qacc_warmstart`, `ctrl`
 and `act` are kept by the port's second reset where `mj_resetData` zeroes
 them.
 
