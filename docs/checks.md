@@ -15,9 +15,9 @@ NVIDIA L40S for MuJoCo Warp, C MuJoCo on the CPU, JAX 0.12.1, warp-lang
 run it on 4.1 with the repository's dependency override). The "3.10"
 columns are the previous recheck at `973aff4` (JAX 0.12.1, warp-lang 1.13.0,
 MuJoCo 3.10.0); its paired expert and float32 floor are at `5fc93d8`. The task
-trace, the reset sequence, the islands check and the CPU run-to-run check
-ran on 4.1 at `f849761`; the 64-draw reset survey and the GPU run-to-run
-check are queued there.
+trace, the reset sequence, the islands check, the 64-draw reset survey and
+the run-to-run checks ran on 4.1 at `f849761` (the GPU deterministic rows at
+`f677f73`, which only fixes the measuring script).
 The speed section is at `c822522`, on 4.1. The raw rows record their commit,
 device and versions.
 
@@ -1064,9 +1064,22 @@ above. **Open.**
 On 4.1, at `f849761`, on the CPU (`docs/data/repeat-cpu-f849761.jsonl`): reach-v3,
 push-v3 and drawer-open-v3, 1 and 16 worlds, 500 steps, 3 repeats: every run
 repeated bit for bit. The GPU rows on 4.1, with and without the opt-in
-deterministic mode (`SawyerXYZConfig.deterministic`, differences.md), are
-queued at `f849761`. The rest of this section was measured at `4181be3` on
-MuJoCo 3.10.
+deterministic mode (`SawyerXYZConfig.deterministic`, differences.md):
+
+- Default mode (`docs/data/repeat-gpu-default-f849761.jsonl`, two jobs, and
+  `repeat-gpu-default-f677f73.jsonl`): with 1 world every run repeated bit for
+  bit but one (a reach-v3 run first differed at step 499, by 5.6e-9; on 3.10
+  1 world differed from step 394). With 16 worlds every run differed from
+  step 1, in all 16 worlds by the end: joint gaps up to 3.4e-2 to 5.8e-2 on
+  reach-v3 and push-v3, 1.2e-6 on drawer-open-v3.
+- Deterministic mode (`docs/data/repeat-gpu-det-f677f73.jsonl`): reach-v3,
+  push-v3 and drawer-open-v3 with 16 worlds repeated bit for bit over 500
+  steps (gap 0, 3 repeats each). Each row records the model's determinism
+  flags (7, every feature on). The deterministic rows measured at `f849761`
+  are default-mode runs: `tools/repeat.py` passed the setting to the goal
+  draws but not to the stepped environment, fixed at `f677f73`.
+
+The rest of this section was measured at `4181be3` on MuJoCo 3.10.
 
 `tools/repeat.py`, `docs/data/repeat-gpu-4181be3-{a,b,c}.jsonl`,
 `repeat-cpu-4181be3-{a,b}.jsonl`. The same fixed keys and random actions,
@@ -1229,8 +1242,8 @@ RAM and 1.8 GB of GPU memory.
 - The MT and ML benchmarks' goals and task lists are checked (test suite); a
   learning comparison on them is not.
 - Long open-loop drift beyond 500 steps; more than 8 episodes of drift.
-- On 4.1: the 64-draw reset survey with the arm joints, and run to run on a
-  GPU with and without the deterministic mode (both queued at `f849761`).
+- Deterministic mode at 1,024 worlds or more (upstream issue 2090), and on
+  tasks other than reach, push and drawer-open.
 
 ## Rerunning
 
