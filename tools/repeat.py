@@ -53,9 +53,10 @@ def compare(task: str, worlds: int, args) -> dict:
     from metaworld_mjx.playground import PlaygroundTask
 
     config = SawyerXYZConfig(deterministic=args.deterministic)
-    run = rollout(
-        PlaygroundTask(MT1(task, seed=0, config=config).train_tasks), worlds, args.steps
-    )
+    # A Task carries no config: MT1's draws the goals, PlaygroundTask's builds
+    # the model, so both get it.
+    env = PlaygroundTask(MT1(task, seed=0, config=config).train_tasks, config)
+    run = rollout(env, worlds, args.steps)
     key = jax.random.PRNGKey(args.seed)
     began = time.time()
     runs = [np.asarray(run(key)) for _ in range(args.repeats)]  # (steps, worlds, nq)
@@ -80,6 +81,8 @@ def compare(task: str, worlds: int, args) -> dict:
         "digests": [hashlib.sha256(r.tobytes()).hexdigest()[:16] for r in runs],
         "seconds": round(time.time() - began, 1),
         "deterministic": args.deterministic,
+        # What the stepped model holds, so a flag lost on the way shows here.
+        "model_determinism": int(env.sawyer.mjx_model.opt._impl.deterministic),
         "xla_flags": os.environ.get("XLA_FLAGS", ""),
         "commit": committed(),
         **_environment(),

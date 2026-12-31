@@ -55,9 +55,10 @@ the CPU, slowly.
   (`tools/fp_floor.py`) changes no episode's success on the 50 tasks and keeps
   48 tasks' mean return within 5%; checks.md ("Episode by episode, and the
   float32 noise floor") reads the port against it.
-- **Runs on a GPU are not repeatable.** The same inputs, run twice, diverge on
-  an L40S (reach-v3 and push-v3 from step 395 with one world, from step 1 with
-  16; drawer-open-v3 by 3e-7); on the CPU they repeat bit for bit. A single run
+- **Runs on a GPU are not repeatable by default.** The same inputs, run twice,
+  diverge on an L40S (on 3.10, reach-v3 and push-v3 from step 395 with one
+  world, from step 1 with 16; drawer-open-v3 by 3e-7); on the CPU they repeat
+  bit for bit. A single run
   is one draw (checks.md). The cause is MuJoCo Warp's: it hands out contact and
   constraint slots with atomic counters, so their order changes from run to
   run, and it sums forces, inertia and the solver's products with float atomic
@@ -68,8 +69,9 @@ the CPU, slowly.
   1925), with an open issue under CUDA graph capture at 1,024 worlds or more
   (2090). The port, on 4.1, offers it as an opt-in,
   `SawyerXYZConfig(deterministic=True)`, off by default for speed (checks.md,
-  "Speed"). The GPU run-to-run figures above are from 3.10; the 4.1 GPU rerun,
-  with and without the mode, is queued at `f849761`. Warp's CPU backend
+  "Speed"). On 4.1 at 16 worlds the default mode still differs from step 1,
+  and the deterministic mode repeats bit for bit (reach, push, drawer-open,
+  500 steps; checks.md, "Run to run on a GPU"). Warp's CPU backend
   (`JAX_PLATFORMS=cpu`) repeats bit for bit, rechecked on 4.1 at `f849761`.
 
 ## Contacts
