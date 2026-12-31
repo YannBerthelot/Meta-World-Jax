@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -22,8 +22,8 @@ class State:
     reward: jax.Array
     truncated: jax.Array
     terminated: jax.Array
-    metrics: Dict[str, jax.Array] = struct.field(default_factory=dict)
-    info: Dict[str, Any] = struct.field(default_factory=dict)
+    metrics: dict[str, jax.Array] = struct.field(default_factory=dict)
+    info: dict[str, Any] = struct.field(default_factory=dict)
 
 
 def load_mj_model(
@@ -32,10 +32,22 @@ def load_mj_model(
     timestep: float | None = None,
     solver_iterations: int = 6,
     ls_iterations: int = 6,
-    zero_geom_margins: bool = True,
+    zero_geom_margins: bool = False,
+    excluded_pairs: tuple[tuple[str, str], ...] = (),
 ) -> mujoco.MjModel:
-    """Load and patch a MuJoCo model for MJX-Warp compatibility."""
-    model = mujoco.MjModel.from_xml_path(xml_path)
+    """Load a MuJoCo model with this package's settings: native CCD off and
+    the solver's iterations. Meta-World's 1 mm gripper margins are kept unless
+    zero_geom_margins. excluded_pairs: (body, geom) names whose bodies'
+    contacts are excluded; a geom's unnamed body takes the geom's name."""
+    if excluded_pairs:
+        spec = mujoco.MjSpec.from_file(xml_path)
+        for body_name, geom_name in excluded_pairs:
+            body = spec.geom(geom_name).parent
+            body.name = body.name or geom_name
+            spec.add_exclude(bodyname1=body_name, bodyname2=body.name)
+        model = spec.compile()
+    else:
+        model = mujoco.MjModel.from_xml_path(xml_path)
     if timestep is not None:
         model.opt.timestep = timestep
     model.opt.iterations = solver_iterations
@@ -45,6 +57,8 @@ def load_mj_model(
     # (deepest) depth; the primitive collider keeps per-point depths like
     # MuJoCo C. Warp ignores this flag otherwise.
     model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_NATIVECCD
+    # Meta-World's gripper boxes have a 1 mm margin, which MuJoCo Warp 4.1
+    # takes as C does. Zeroed only on request.
     if zero_geom_margins:
         model.geom_margin[:] = 0.0
     return model
@@ -89,12 +103,111 @@ def step(
     ctrl: jax.Array,
     n_substeps: int = 1,
 ) -> mjx.Data:
-    """Apply controls and step physics for ``n_substeps``."""
-    def single_step(carry, _):
-        carry = carry.replace(ctrl=ctrl)
-        return mjx.step(model, carry), None
+    """Apply controls and step physics for ``n_substeps``.
 
-    return jax.lax.scan(single_step, data, None, length=n_substeps)[0]
+    Raises, when the jitted program runs, if a substep ran out of MuJoCo
+    Warp's room for contacts or constraint rows (see ``stop_if_overflowed``).
+    """
+
+    def single_step(carry, _):
+        data, used = carry
+        data = mjx.step(model, data.replace(ctrl=ctrl))
+        # Warp's counters hold only the latest substep: keep the most any
+        # substep used, and check once per step.
+        return (data, room_used(data, used)), None
+
+    data, used = jax.lax.scan(
+        single_step, (data, room_used(data)), None, length=n_substeps
+    )[0]
+    stop_if_overflowed(data, used)
+    return data
+
+
+def room_used(
+    data: mjx.Data, most: tuple[jax.Array, jax.Array] | None = None
+) -> tuple[jax.Array, jax.Array]:
+    """The contact slots and constraint rows data's last physics step used
+    (the most since ``most``, if given). Under vmap the contact count is the
+    whole batch's: MuJoCo Warp gives every world one shared buffer."""
+    impl = data._impl  # MJX's MuJoCo Warp fields: counters and capacities
+    used = (
+        jnp.maximum(jnp.max(impl.nacon), jnp.max(impl.ncollision)),
+        jnp.max(impl.nefc),
+    )
+    if most is None:
+        return used
+    return jnp.maximum(used[0], most[0]), jnp.maximum(used[1], most[1])
+
+
+def stop_if_overflowed(data: mjx.Data, used: tuple[jax.Array, jax.Array]) -> None:
+    """Raise, when the program runs, if a step needed more contact slots than
+    the buffer all worlds share (``naconmax``) or a world more constraint rows
+    than it has (``njmax``). MuJoCo Warp drops what does not fit and goes on
+    with wrong physics. Works under vmap and jit."""
+    impl = data._impl
+    contacts, rows = used
+    contact_room, row_room = jnp.min(impl.naconmax), jnp.min(impl.njmax)
+    overflowed = (contacts > contact_room) | (rows > row_room)
+
+    def report(pending: jax.Array) -> jax.Array:
+        jax.debug.callback(_raise_overflow, contacts, contact_room, rows, row_room)
+        return jnp.zeros_like(pending)
+
+    # A host callback on every step would cost far more than the check: this
+    # while_loop calls back only on a step that overflowed (as gymnasium-mjx).
+    jax.lax.while_loop(lambda pending: pending, report, overflowed)
+
+
+def _raise_overflow(contacts, contact_room, rows, row_room) -> None:
+    if np.max(contacts) > np.min(contact_room):
+        raise ValueError(
+            f"MuJoCo Warp dropped contacts: a step needed {np.max(contacts)}"
+            f" contact slots and the buffer all stepped environments share"
+            f" holds {np.min(contact_room)}. Pass a larger naconmax in"
+            " SawyerXYZConfig, or step fewer environments at once."
+        )
+    if np.max(rows) > np.min(row_room):
+        raise ValueError(
+            f"MuJoCo Warp dropped constraints: an environment needed"
+            f" {np.max(rows)} constraint rows and has room for"
+            f" {np.min(row_room)}. Pass a larger njmax in SawyerXYZConfig."
+        )
+
+
+_CONTACT_ROW_TYPES = tuple(
+    int(t)
+    for t in (
+        mujoco.mjtConstraint.mjCNSTR_CONTACT_FRICTIONLESS,
+        mujoco.mjtConstraint.mjCNSTR_CONTACT_PYRAMIDAL,
+        mujoco.mjtConstraint.mjCNSTR_CONTACT_ELLIPTIC,
+    )
+)
+
+
+def contact_force(data: mjx.Data, geom: int, other: int) -> jax.Array:
+    """Sum, over the contacts between two geoms, of the force on each
+    contact's first constraint row: Meta-World's
+    ``efc_force[contact.efc_address]`` (``SawyerXYZEnv.touching_object``),
+    the normal force under its elliptic cones.
+
+    Under vmap MuJoCo Warp keeps one contact buffer for all the worlds, in
+    which a world cannot tell its own contacts. Its constraint rows are its
+    own, though, and each contact row names its contact in that buffer
+    (``efc_id``), so the sum runs over the world's rows: a row counts when
+    it is a contact's first (``contact.efc_address[efc_id, 0]`` is the row)
+    and that contact is between the two geoms. Works under vmap and jit.
+    """
+    impl = data._impl  # MJX's MuJoCo Warp fields: contacts and constraint rows
+    rows = jnp.arange(impl.efc__force.shape[-1])
+    is_contact_row = (rows < impl.nefc) & jnp.isin(
+        impl.efc__type, jnp.array(_CONTACT_ROW_TYPES)
+    )
+    contact = jnp.where(is_contact_row, impl.efc__id, 0)
+    pair = impl.contact__geom[contact]
+    between = jnp.any(pair == geom, axis=-1) & jnp.any(pair == other, axis=-1)
+    first_row = impl.contact__efc_address[contact, 0] == rows
+    counted = is_contact_row & first_row & between
+    return jnp.sum(jnp.where(counted, impl.efc__force, 0.0), axis=-1)
 
 
 def _quat_mul(a: jax.Array, b: jax.Array) -> jax.Array:
@@ -116,9 +229,18 @@ def _quat_to_mat(q: jax.Array) -> jax.Array:
     w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
     return jnp.stack(
         [
-            jnp.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], axis=-1),
-            jnp.stack([2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], axis=-1),
-            jnp.stack([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], axis=-1),
+            jnp.stack(
+                [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                axis=-1,
+            ),
+            jnp.stack(
+                [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                axis=-1,
+            ),
+            jnp.stack(
+                [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+                axis=-1,
+            ),
         ],
         axis=-2,
     )
@@ -147,17 +269,27 @@ class StaticGeoms:
     def refresh(self, model: mjx.Model, data: mjx.Data) -> mjx.Data:
         if self._geom_ids.size == 0:
             return data
+        # Full float32 products. At JAX's default precision a GPU multiplies
+        # these in TF32 (10-bit mantissa) once resets are vmapped: that put
+        # door-close-v3's safe 0.2 mm from where Meta-World has it, and the
+        # open door, which starts 1 mm into the safe, was pushed up to 20%
+        # harder or softer than in Meta-World.
+        highest = jax.lax.Precision.HIGHEST
         pos = jnp.zeros((self._nbody, 3), dtype=data.geom_xpos.dtype)
         quat = jnp.zeros((self._nbody, 4), dtype=data.geom_xpos.dtype).at[:, 0].set(1.0)
         for body, parent in zip(self._body_ids, self._parent_ids):
             parent_mat = _quat_to_mat(quat[parent])
-            pos = pos.at[body].set(pos[parent] + parent_mat @ model.body_pos[body])
+            offset = jnp.matmul(parent_mat, model.body_pos[body], precision=highest)
+            pos = pos.at[body].set(pos[parent] + offset)
             quat = quat.at[body].set(_quat_mul(quat[parent], model.body_quat[body]))
 
         geoms = jnp.asarray(self._geom_ids)
         body_quat = quat[self._geom_body_ids]
         geom_xpos = pos[self._geom_body_ids] + jnp.einsum(
-            "gij,gj->gi", _quat_to_mat(body_quat), model.geom_pos[geoms]
+            "gij,gj->gi",
+            _quat_to_mat(body_quat),
+            model.geom_pos[geoms],
+            precision=highest,
         )
         geom_xmat = _quat_to_mat(_quat_mul(body_quat, model.geom_quat[geoms]))
         return data.replace(
@@ -215,14 +347,31 @@ def geom_xpos(data: mjx.Data, geom_ids: jax.Array) -> jax.Array:
 def geom_xquat(data: mjx.Data, geom_ids: jax.Array) -> jax.Array:
     """Quaternion from geom orientation matrix (w, x, y, z)."""
     xmat = data.geom_xmat[geom_ids].reshape(-1, 3, 3)
-    w = jnp.sqrt(jnp.maximum(1.0 + xmat[..., 0, 0] + xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)) / 2.0
-    x = jnp.sign(xmat[..., 2, 1] - xmat[..., 1, 2]) * jnp.sqrt(
-        jnp.maximum(1.0 + xmat[..., 0, 0] - xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
-    ) / 2.0
-    y = jnp.sign(xmat[..., 0, 2] - xmat[..., 2, 0]) * jnp.sqrt(
-        jnp.maximum(1.0 - xmat[..., 0, 0] + xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
-    ) / 2.0
-    z = jnp.sign(xmat[..., 1, 0] - xmat[..., 0, 1]) * jnp.sqrt(
-        jnp.maximum(1.0 - xmat[..., 0, 0] - xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)
-    ) / 2.0
+    w = (
+        jnp.sqrt(
+            jnp.maximum(1.0 + xmat[..., 0, 0] + xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)
+        )
+        / 2.0
+    )
+    x = (
+        jnp.sign(xmat[..., 2, 1] - xmat[..., 1, 2])
+        * jnp.sqrt(
+            jnp.maximum(1.0 + xmat[..., 0, 0] - xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
+        )
+        / 2.0
+    )
+    y = (
+        jnp.sign(xmat[..., 0, 2] - xmat[..., 2, 0])
+        * jnp.sqrt(
+            jnp.maximum(1.0 - xmat[..., 0, 0] + xmat[..., 1, 1] - xmat[..., 2, 2], 0.0)
+        )
+        / 2.0
+    )
+    z = (
+        jnp.sign(xmat[..., 1, 0] - xmat[..., 0, 1])
+        * jnp.sqrt(
+            jnp.maximum(1.0 - xmat[..., 0, 0] - xmat[..., 1, 1] + xmat[..., 2, 2], 0.0)
+        )
+        / 2.0
+    )
     return jnp.stack([w, x, y, z], axis=-1)

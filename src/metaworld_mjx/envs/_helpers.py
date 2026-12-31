@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
+
 import jax
 import jax.numpy as jnp
 import mujoco
@@ -244,37 +246,48 @@ def set_free_joint_pos_zero_linear_vel(
     return data.replace(qpos=qpos, qvel=qvel)
 
 
-def calibrate_hand_settle_geom_z_offset(
+def calibrate_hand_settle_offset(
     mj_model: mujoco.MjModel,
     mjx_model: mjx.Model,
     init_qpos: jax.Array,
     init_qvel: jax.Array,
     hand_init_pos: jax.Array,
-    geom_id: int,
+    read: Callable,
     *,
     hand_reset_steps: int,
     frame_skip: int,
     settle_hand,
+    xml_path: str | os.PathLike,
 ) -> jnp.ndarray:
-    """CPU-vs-warp geom-z offset after hand settle (init-time calibration)."""
+    """C minus Warp of ``read(data)`` after the hand settle (init-time
+    calibration), for a value Meta-World reads right after its hand settle.
+
+    The C side settles Meta-World's own model, loaded from ``xml_path``, from
+    mj_resetData's state, as Meta-World's reset does. Not ``mj_model``: the
+    package's settings for Warp (native CCD off, fewer solver iterations)
+    change C's result; native CCD off moved push-v3's settled puck 5.7e-6 m
+    on C MuJoCo 4.1 (none on 3.10)."""
     from metaworld_mjx import mjx_env
 
+    c_model = mujoco.MjModel.from_xml_path(os.fspath(xml_path))
     mj_data = run_cpu_hand_settle(
-        mj_model,
-        np.asarray(init_qpos),
-        np.asarray(init_qvel),
+        c_model,
+        c_model.qpos0.copy(),
+        np.zeros(c_model.nv),
         np.asarray(hand_init_pos),
         steps=hand_reset_steps,
         frame_skip=frame_skip,
     )
-    cpu_z = float(mj_data.geom_xpos[geom_id, 2])
+    c_value = np.asarray(read(mj_data), dtype=np.float64)
     data = mjx_env.make_data(mj_model, mjx_model, qpos=init_qpos, qvel=init_qvel)
     data, _ = settle_hand(mjx_model, data)
-    warp_z = float(np.asarray(data.geom_xpos[geom_id, 2]))
-    return jnp.asarray(cpu_z - warp_z, dtype=jnp.float32)
+    warp_value = np.asarray(read(data), dtype=np.float64)
+    return jnp.asarray(c_value - warp_value, dtype=jnp.float32)
 
 
-def set_slide_joint_xy(data: mjx.Data, qposadr: int, qveladr: int, xy: jax.Array) -> mjx.Data:
+def set_slide_joint_xy(
+    data: mjx.Data, qposadr: int, qveladr: int, xy: jax.Array
+) -> mjx.Data:
     """Set a 2D slide joint and zero its velocities."""
     qpos = data.qpos.at[qposadr : qposadr + 2].set(xy[:2])
     qvel = data.qvel.at[qveladr : qveladr + 2].set(0.0)
@@ -287,14 +300,19 @@ def sample_hstack_rand_vec(
     high: jax.Array,
     *,
     min_xy_dist: float = 0.15,
+    reference_xy: jax.Array | None = None,
 ) -> tuple[jax.Array, jax.Array]:
-    """Sample 6D [obj, goal] vector with optional XY separation constraint."""
+    """Sample 6D [obj, goal] vector with optional XY separation constraint.
+
+    The object is kept ``min_xy_dist`` from the drawn goal, or from
+    ``reference_xy`` for a task whose loop compares it with a fixed point."""
     key, subkey = jax.random.split(rng)
     vec = jax.random.uniform(subkey, shape=low.shape, minval=low, maxval=high)
 
     def cond_fn(carry):
         v, _ = carry
-        return jnp.linalg.norm(v[:2] - v[-3:-1]) < min_xy_dist
+        other = v[-3:-1] if reference_xy is None else reference_xy
+        return jnp.linalg.norm(v[:2] - other) < min_xy_dist
 
     def body_fn(carry):
         v, key = carry
@@ -347,7 +365,9 @@ def button_press_reward_v2(
     tcp_to_obj_init = jnp.linalg.norm(obj - init_tcp)
     obj_to_target = jnp.abs(target_y - obj[1])
 
-    tcp_closed = jnp.maximum(tcp_opened, 0.0) if tcp_closed_from_open else 1.0 - tcp_opened
+    tcp_closed = (
+        jnp.maximum(tcp_opened, 0.0) if tcp_closed_from_open else 1.0 - tcp_opened
+    )
     near_button = reward_utils.tolerance(
         tcp_to_obj,
         bounds=near_bounds,
@@ -428,15 +448,16 @@ def button_press_topdown_reward_v2(
     tcp: jax.Array,
     target_z: jax.Array,
     tcp_opened: jax.Array,
+    tcp_closed: jax.Array,
     init_tcp: jax.Array,
     obj_to_target_init: jax.Array,
 ) -> tuple[jax.Array, dict[str, jax.Array]]:
-    """v2 reward for top-down button press tasks."""
+    """v2 reward for top-down button press tasks. ``tcp_closed`` is the task's
+    own: Meta-World 3.1.2 computes it differently for the two tasks."""
     tcp_to_obj = jnp.linalg.norm(obj - tcp)
     tcp_to_obj_init = jnp.linalg.norm(obj - init_tcp)
     obj_to_target = jnp.abs(target_z - obj[2])
 
-    tcp_closed = 1.0 - tcp_opened
     near_button = reward_utils.tolerance(
         tcp_to_obj,
         bounds=(0.0, 0.01),
@@ -474,7 +495,9 @@ def set_coffee_mug_pos(
     """Set coffee mug free-joint XYZ matching MetaWorld ``_set_obj_xyz``."""
     qpos = data.qpos.at[qposadr : qposadr + 3].set(pos[:3])
     if init_qpos is not None:
-        qpos = qpos.at[qposadr + 3 : qposadr + 7].set(init_qpos[qposadr + 3 : qposadr + 7])
+        qpos = qpos.at[qposadr + 3 : qposadr + 7].set(
+            init_qpos[qposadr + 3 : qposadr + 7]
+        )
     qvel = data.qvel.at[0:6].set(0.0)
     qvel = qvel.at[9:15].set(0.0)
     return data.replace(qpos=qpos, qvel=qvel)
@@ -599,7 +622,6 @@ def reach_reward(
         sigmoid="long_tail",
     )
     reward = 10.0 * in_place
-    success = (tcp_to_target <= target_radius).astype(jnp.float32)
     return reward, tcp_to_target, in_place
 
 

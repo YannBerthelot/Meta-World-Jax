@@ -137,7 +137,9 @@ class SawyerDialTurnEnvV3(SawyerXYZEnv):
             margin=jnp.abs(tcp_to_obj_init - dial_reach_radius),
             sigmoid="gaussian",
         )
-        gripper_closed = jnp.clip(jnp.minimum(jnp.maximum(action[-1], 0.0), 1.0), 0.0, 1.0)
+        gripper_closed = jnp.clip(
+            jnp.minimum(jnp.maximum(action[-1], 0.0), 1.0), 0.0, 1.0
+        )
         reach = reward_utils.hamacher_product(reach, gripper_closed)
 
         reward = 10.0 * reward_utils.hamacher_product(reach, in_place)

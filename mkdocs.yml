@@ -1,0 +1,89 @@
+site_name: metaworld-mjx
+site_description: >-
+  Meta-World's v3 tasks in JAX, on MuJoCo Warp, checked against Meta-World.
+site_url: https://yannberthelot.github.io/Meta-World-Jax/
+repo_url: https://github.com/YannBerthelot/Meta-World-Jax
+repo_name: YannBerthelot/Meta-World-Jax
+# edit_uri is set by docs/hooks.py: main's pages, or a release's at its tag.
+
+theme:
+  name: material
+  # The development and earlier-release banners (docs/overrides/main.html).
+  custom_dir: docs/overrides
+  icon:
+    repo: fontawesome/brands/github
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.top
+    - toc.follow
+    - content.code.copy
+    - content.action.edit
+    - search.suggest
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+# The measurements' raw output stays on GitHub, where the pages link to it.
+exclude_docs: |
+  /hooks.py
+  /overrides/
+  /data/
+
+# A page left out of the nav, or a link the build cannot resolve, fails
+# `mkdocs build --strict` instead of shipping a site with a hole in it.
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+
+hooks:
+  - docs/hooks.py
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_source: false
+            show_root_heading: true
+            members_order: source
+            separate_signature: true
+            merge_init_into_class: true
+
+# One site version per release, deployed by mike (docs-deploy.yml): X.Y for
+# each release, "latest" the newest, "dev" built from main.
+extra:
+  version:
+    provider: mike
+    default: latest
+    alias: true
+
+nav:
+  - Home: index.md
+  - Differences from Meta-World: differences.md
+  - Checks against Meta-World: checks.md
+  - API reference: api.md
+  - Changelog: changelog.md

@@ -54,7 +54,9 @@ class SawyerDrawerOpenEnvV3(SawyerXYZEnv):
 
     def reset_state_from_rand_vec(self, rand_vec: jax.Array) -> dict[str, jax.Array]:
         obj_init_pos = rand_vec[:3]
-        goal_pos = obj_init_pos + self._GOAL_OFFSET + as_f32([0.0, -self._MAX_DIST, 0.0])
+        goal_pos = (
+            obj_init_pos + self._GOAL_OFFSET + as_f32([0.0, -self._MAX_DIST, 0.0])
+        )
         return {
             "obj_init_pos": obj_init_pos,
             "goal_pos": goal_pos,
@@ -107,7 +109,9 @@ class SawyerDrawerOpenEnvV3(SawyerXYZEnv):
         reward = (caging_reward + opening_reward) * 5.0
         metrics = {
             "success": (handle_error <= 0.03).astype(jnp.float32),
-            "near_object": (jnp.linalg.norm(handle - gripper) <= 0.03).astype(jnp.float32),
+            "near_object": (jnp.linalg.norm(handle - gripper) <= 0.03).astype(
+                jnp.float32
+            ),
             "grasp_success": (self._gripper_opening(data) > 0.0).astype(jnp.float32),
             "grasp_reward": caging_reward,
             "in_place_reward": opening_reward,

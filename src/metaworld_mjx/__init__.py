@@ -1,8 +1,7 @@
 """metaworld-mjx: Meta-World's v3 tasks stepped in JAX by MuJoCo Warp."""
 
+from metaworld_mjx.env_dict import ENV_CLS_MAP, make
 from metaworld_mjx.mt_benchmarks import (
-    Benchmark,
-    CustomML,
     ML1,
     ML10,
     ML25,
@@ -11,6 +10,8 @@ from metaworld_mjx.mt_benchmarks import (
     MT10,
     MT25,
     MT50,
+    Benchmark,
+    CustomML,
     Task,
     VectorEnv,
     make_env_for_task,
@@ -23,11 +24,8 @@ from metaworld_mjx.mt_benchmarks import (
     rollout,
     tasks_for_env,
 )
-from metaworld_mjx.env_dict import ENV_CLS_MAP, make
 
 __all__ = [
-    "Benchmark",
-    "CustomML",
     "ENV_CLS_MAP",
     "ML1",
     "ML10",
@@ -37,6 +35,8 @@ __all__ = [
     "MT10",
     "MT25",
     "MT50",
+    "Benchmark",
+    "CustomML",
     "Task",
     "VectorEnv",
     "make",

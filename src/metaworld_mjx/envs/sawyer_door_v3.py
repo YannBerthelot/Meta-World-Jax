@@ -83,11 +83,15 @@ class SawyerDoorEnvV3(SawyerXYZEnv):
         body_pos = model.body_pos.at[self._door_body_id].set(obj_pos)
         site_pos = model.site_pos.at[self._goal_site_id].set(goal_pos)
         model = model.replace(body_pos=body_pos, site_pos=site_pos)
-        data = set_joint_qpos(data, self._door_qposadr, self._door_qveladr, jnp.array(0.0))
+        data = set_joint_qpos(
+            data, self._door_qposadr, self._door_qveladr, jnp.array(0.0)
+        )
         return model, data
 
     @staticmethod
-    def _reward_pos(hand: jax.Array, door: jax.Array, theta: jax.Array) -> tuple[jax.Array, jax.Array]:
+    def _reward_pos(
+        hand: jax.Array, door: jax.Array, theta: jax.Array
+    ) -> tuple[jax.Array, jax.Array]:
         door_adj = door + as_f32([-0.05, 0.0, 0.0])
         threshold = 0.12
         radius = jnp.linalg.norm(hand[:2] - door_adj[:2])
@@ -114,7 +118,9 @@ class SawyerDoorEnvV3(SawyerXYZEnv):
         )
         ready_to_open = reward_utils.hamacher_product(above_floor, in_place)
         door_angle = -theta
-        opened = 0.2 * (theta < -jnp.pi / 90.0).astype(jnp.float32) + 0.8 * reward_utils.tolerance(
+        opened = 0.2 * (theta < -jnp.pi / 90.0).astype(
+            jnp.float32
+        ) + 0.8 * reward_utils.tolerance(
             jnp.pi / 2.0 + jnp.pi / 6 - door_angle,
             bounds=(0.0, 0.5),
             margin=jnp.pi / 3.0,
@@ -133,7 +139,10 @@ class SawyerDoorEnvV3(SawyerXYZEnv):
         theta = data.qpos[self._door_qposadr]
         reward_grab = (jnp.clip(action[3], -1.0, 1.0) + 1.0) / 2.0
         ready_to_open, opened = self._reward_pos(hand, door, theta)
-        reward = 2.0 * reward_utils.hamacher_product(ready_to_open, reward_grab) + 8.0 * opened
+        reward = (
+            2.0 * reward_utils.hamacher_product(ready_to_open, reward_grab)
+            + 8.0 * opened
+        )
         success = (jnp.abs(door[0] - info["goal_pos"][0]) <= 0.08).astype(jnp.float32)
         reward = jnp.where(success > 0.0, 10.0, reward)
         metrics = {

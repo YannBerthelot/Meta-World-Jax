@@ -128,7 +128,10 @@ class SawyerDoorLockEnvV3(SawyerXYZEnv):
             margin=self._LOCK_LENGTH,
             sigmoid="long_tail",
         )
-        reward = 2.0 * reward_utils.hamacher_product(tcp_opened, near_lock) + 8.0 * lock_pressed
+        reward = (
+            2.0 * reward_utils.hamacher_product(tcp_opened, near_lock)
+            + 8.0 * lock_pressed
+        )
         metrics = {
             "success": (obj_to_target <= 0.02).astype(jnp.float32),
             "near_object": (tcp_to_obj <= 0.05).astype(jnp.float32),

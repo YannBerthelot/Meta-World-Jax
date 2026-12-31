@@ -10,7 +10,11 @@ from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
-from metaworld_mjx.envs._helpers import as_f32, sample_hstack_rand_vec, set_free_joint_xyz
+from metaworld_mjx.envs._helpers import (
+    as_f32,
+    sample_hstack_rand_vec,
+    set_free_joint_xyz,
+)
 from metaworld_mjx.envs.sawyer_xyz import SawyerXYZConfig, SawyerXYZEnv
 from metaworld_mjx.utils import reward as reward_utils
 
@@ -42,7 +46,9 @@ class SawyerHandInsertEnvV3(SawyerXYZEnv):
         obj_high = as_f32([0.1, 0.7, 0.05])
         goal_low = as_f32([-0.04, 0.8, -0.0201])
         goal_high = as_f32([0.04, 0.88, -0.0199])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def get_obj_pos(self, data: mjx.Data) -> jax.Array:
         return mjx_env.body_xpos(data, jnp.array(self._obj_body_id))

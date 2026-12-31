@@ -41,7 +41,9 @@ class SawyerBinPickingEnvV3(SawyerXYZEnv):
         obj_high = as_f32([-0.03, 0.75, 0.02])
         goal_low = as_f32([0.1199, 0.699, -0.001])
         goal_high = as_f32([0.1201, 0.701, 0.001])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def get_obj_pos(self, data: mjx.Data) -> jax.Array:
         return mjx_env.body_xpos(data, jnp.array(self._obj_body_id))
@@ -95,7 +97,11 @@ class SawyerBinPickingEnvV3(SawyerXYZEnv):
     ) -> tuple[mjx.Model, mjx.Data, dict[str, jax.Array]]:
         data = mjx.forward(model, data)
         goal_pos = mjx_env.body_xpos(data, jnp.array(self._bin_goal_body_id))
-        return model, data, {**reset_state, "goal_pos": goal_pos, "skip_final_forward": True}
+        return (
+            model,
+            data,
+            {**reset_state, "goal_pos": goal_pos, "skip_final_forward": True},
+        )
 
     def compute_reward(
         self,

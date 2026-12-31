@@ -78,7 +78,9 @@ class SawyerWindowOpenEnvV3(SawyerXYZEnv):
         body_pos = model.body_pos.at[self._window_body_id].set(obj_pos)
         site_pos = model.site_pos.at[self._goal_site_id].set(goal_pos)
         model = model.replace(body_pos=body_pos, site_pos=site_pos)
-        data = set_joint_qpos(data, self._slide_qposadr, self._slide_qveladr, jnp.float32(0.0))
+        data = set_joint_qpos(
+            data, self._slide_qposadr, self._slide_qveladr, jnp.float32(0.0)
+        )
         return model, data
 
     def finalize_reset(

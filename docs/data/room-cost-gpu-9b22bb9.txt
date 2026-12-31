@@ -1,0 +1,4 @@
+cuda:0 pick-place-v3 worlds 256 {'checked': '38.188 ms/step', 'unchecked': '38.282 ms/step'} cost -0.2% {'checked': [39.109, 39.561, 39.206, 37.236, 36.293, 38.188, 37.354], 'unchecked': [39.444, 39.499, 38.282, 36.964, 36.319, 38.382, 37.317]}
+cuda:0 pick-place-v3 worlds 1024 {'checked': '40.855 ms/step', 'unchecked': '40.686 ms/step'} cost +0.4% {'checked': [41.32, 40.963, 40.834, 41.601, 40.855, 20.827, 20.503], 'unchecked': [41.071, 40.686, 40.833, 41.416, 33.966, 21.006, 20.472]}
+cuda:0 stick-push-v3 worlds 256 {'checked': '17.752 ms/step', 'unchecked': '17.803 ms/step'} cost -0.3% {'checked': [17.752, 17.74, 17.886, 17.817, 17.707, 17.63, 17.924], 'unchecked': [17.598, 17.468, 17.689, 17.981, 18.077, 17.933, 17.803]}
+cuda:0 stick-push-v3 worlds 1024 {'checked': '20.681 ms/step', 'unchecked': '20.818 ms/step'} cost -0.7% {'checked': [19.758, 20.505, 20.541, 20.681, 20.964, 20.941, 21.51], 'unchecked': [20.043, 20.763, 20.674, 20.818, 20.976, 20.937, 21.276]}

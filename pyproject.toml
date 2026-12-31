@@ -1,40 +1,81 @@
 [project]
 name = "metaworld-mjx"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Meta-World's v3 tasks, with its own model files, stepped in JAX on MuJoCo Warp."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "LICENSES/MetaWorld.txt"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 keywords = ["reinforcement-learning", "mujoco", "mjx", "jax", "meta-world", "multi-task"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-# The port was written and checked against MuJoCo 3.10 (MJX's Warp backend at
-# that release). mujoco and mujoco-mjx move together; a wider range comes in
-# only once the checks in tests/ and tools/ pass on it.
+# The port is checked against MuJoCo 4.1 (MJX's Warp backend at that release;
+# MuJoCo 4 needs Python 3.11). mujoco and mujoco-mjx move together; a wider
+# range comes in only once the checks in tests/ and tools/ pass on it.
+# warp-lang is pinned as mujoco-mjx 4.1 requires it. The jax and flax floors
+# are the oldest the tests passed on with MuJoCo 4.1 (Python 3.11 resolves
+# jax 0.10.2 and flax 0.12.8; jax 0.11 and later need Python 3.12);
+# compat.yml tests the floors.
 dependencies = [
-    "jax>=0.4.30",
-    "flax>=0.8",
-    "numpy>=1.24",
-    "mujoco==3.10.*",
-    "mujoco-mjx[warp]==3.10.*",
+    "jax>=0.10.2",
+    "flax>=0.12.8",
+    "numpy>=2.0",
+    "mujoco==4.1.*",
+    "mujoco-mjx[warp]==4.1.*",
+    "warp-lang==1.19.0",
 ]
 
+[project.optional-dependencies]
+# PlaygroundTask (metaworld_mjx.playground): a task as a mujoco_playground
+# MjxEnv, for Playground's wrappers and the libraries built on them, such as
+# Ajax. Below 1.0, as gymnasium-mjx's extra: playground 1.0 is a different
+# library (torch, warp) with no MjxEnv to adapt to.
+playground = ["playground>=0.2.0,<1"]
+
 [project.urls]
+Documentation = "https://yannberthelot.github.io/Meta-World-Jax/"
+Repository = "https://github.com/YannBerthelot/Meta-World-Jax"
 Upstream = "https://pypi.org/project/MTCWorldMJX/0.4.0/"
 
 [dependency-groups]
 # Meta-World is the tests' oracle and the tools' reference, never a runtime
-# dependency. Pinned: the checks are against this exact release.
+# dependency. Pinned: the checks are against this exact release, its latest.
 dev = [
-    "metaworld==3.0.0",
-    "gymnasium>=1.0",
+    "metaworld==3.1.2",
+    # Meta-World 3.1.2 asks gymnasium>=1.1, but its MuJoCo envs fail Gymnasium's
+    # render-mode check below 1.4 (the version tested).
+    "gymnasium>=1.4",
     "scipy>=1.10",
     "pytest>=8",
     "ruff>=0.11",
 ]
+# The documentation site (mkdocs.yml). mkdocstrings reads the docstrings from
+# the source without importing it, so the site builds without the runtime:
+# uv sync --only-group docs. It formats the API signatures with ruff, hence
+# ruff here too.
+docs = [
+    "mkdocs>=1.6,<2",
+    "mkdocs-material>=9.5,<10",
+    "mkdocstrings[python]>=0.26,<2",
+    "pymdown-extensions>=10,<11",
+    "ruff>=0.11",
+]
+# JAX on CUDA, for the checks on a GPU: uv sync --group cuda.
+cuda = ["jax[cuda12]"]
+# PlaygroundTask's tests and tools (mujoco_playground, brax and theirs), apart
+# from dev so that a dev install stays light: uv sync --group playground.
+playground = ["metaworld-mjx[playground]"]
+
+[tool.uv]
+# Meta-World 3.1.2 pins mujoco==3.3.0 on Python < 3.14 and allows
+# mujoco>=3.3.0,<4 on 3.14 and later, with the same code on every Python.
+# The oracle runs on the MuJoCo the port is pinned to (4.1), past Meta-World's
+# declared range: this override applies it. On C MuJoCo 4.1 all 50 tasks
+# reset and Meta-World's expert solves them; docs/checks.md measures how much
+# Meta-World's own results move between MuJoCo releases.
+override-dependencies = ["mujoco==4.1.*"]
 
 [build-system]
 requires = ["uv_build>=0.8"]
@@ -42,8 +83,14 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--durations=10"
+addopts = "--durations=10 -m 'not slow'"
+markers = ["slow: tests over all 50 tasks, minutes on a CPU; run with -m slow"]
 
 [tool.ruff]
 line-length = 88
 src = ["src", "tests", "tools"]
+
+[tool.check-wheel-contents]
+# W002 (duplicate files): Meta-World ships some meshes twice under different
+# names, byte-identical, and the model files stay Meta-World's byte for byte.
+ignore = ["W002"]

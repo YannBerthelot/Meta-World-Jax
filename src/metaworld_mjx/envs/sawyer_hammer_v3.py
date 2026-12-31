@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import jax
 import jax.numpy as jnp
 from mujoco import mjx
 
 from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
-from metaworld_mjx.envs._helpers import as_f32, pack_interleaved_obj_obs, set_free_joint_xyz
+from metaworld_mjx.envs._helpers import (
+    as_f32,
+    pack_interleaved_obj_obs,
+    set_free_joint_xyz,
+)
 from metaworld_mjx.envs.sawyer_xyz import (
-    CURR_OBS_DIM,
     OBS_OBJ_MAX_LEN,
     SawyerXYZConfig,
     SawyerXYZEnv,
@@ -114,14 +115,25 @@ class SawyerHammerEnvV3(SawyerXYZEnv):
             mjx_env.body_xquat(data, jnp.array(self._hammer_body_id))
         )
         reward_grab = self._gripper_caging_reward(
-            data, action, hammer_threshed, info["obj_init_pos"], info["init_tcp"],
-            obj_radius=0.015, pad_success_thresh=0.02, object_reach_radius=0.01,
-            xz_thresh=0.01, high_density=True,
+            data,
+            action,
+            hammer_threshed,
+            info["obj_init_pos"],
+            info["init_tcp"],
+            obj_radius=0.015,
+            pad_success_thresh=0.02,
+            object_reach_radius=0.01,
+            xz_thresh=0.01,
+            high_density=True,
         )
         lifted = hammer_head[2] > 0.02
-        reward_in_place = 0.1 * lifted.astype(jnp.float32) + 0.9 * reward_utils.tolerance(
+        reward_in_place = 0.1 * lifted.astype(
+            jnp.float32
+        ) + 0.9 * reward_utils.tolerance(
             jnp.linalg.norm(info["goal_pos"] - hammer_head),
-            bounds=(0.0, 0.02), margin=0.2, sigmoid="long_tail",
+            bounds=(0.0, 0.02),
+            margin=0.2,
+            sigmoid="long_tail",
         )
         reward = (2.0 * reward_grab + 6.0 * reward_in_place) * reward_quat
         nail_qpos = data.qpos[self._nail_joint_adr]

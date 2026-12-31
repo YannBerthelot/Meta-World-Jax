@@ -45,7 +45,9 @@ class SawyerPushBackEnvV3(_PushXYResetMixin, SawyerXYZEnv):
         obj_high = as_f32([0.1, 0.85, 0.02])
         goal_low = as_f32([-0.1, 0.6, 0.0199])
         goal_high = as_f32([0.1, 0.7, 0.0201])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def _obj_reset_z(self, data: mjx.Data) -> jax.Array:
         return data.geom_xpos[self._obj_geom_id, 2]
@@ -142,7 +144,6 @@ class SawyerPushBackEnvV3(_PushXYResetMixin, SawyerXYZEnv):
             sigmoid="long_tail",
         )
 
-        gripper_closed = jnp.clip(action[-1], 0.0, 1.0)
         caging = reward_utils.hamacher_product(y_caging, x_z_caging)
         gripping = jnp.where(caging > 0.95, y_gripping, 0.0)
         return (caging + gripping) / 2.0

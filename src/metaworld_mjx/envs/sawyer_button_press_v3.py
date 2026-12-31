@@ -33,7 +33,9 @@ class _ButtonPressEnvBase(SawyerXYZEnv):
         self._button_body_id = mjx_env.body_id(m, "button")
         self._hole_site_id = mjx_env.site_id(m, "hole")
         self._button_start_site_id = mjx_env.site_id(m, "buttonStart")
-        self._btn_joint_qposadr = int(m.jnt_qposadr[mjx_env.joint_id(m, "btnbox_joint")])
+        self._btn_joint_qposadr = int(
+            m.jnt_qposadr[mjx_env.joint_id(m, "btnbox_joint")]
+        )
         self._btn_joint_qveladr = int(m.jnt_dofadr[mjx_env.joint_id(m, "btnbox_joint")])
 
     def hand_init_pos(self) -> jax.Array:
@@ -105,7 +107,9 @@ class _ButtonPressEnvBase(SawyerXYZEnv):
         data = mjx.forward(model, data)
         goal_pos = mjx_env.site_xpos(data, jnp.array(self._hole_site_id))
         button_start = mjx_env.site_xpos(data, jnp.array(self._button_start_site_id))
-        obj_to_target_init = jnp.abs(goal_pos[self._TARGET_AXIS] - button_start[self._TARGET_AXIS])
+        obj_to_target_init = jnp.abs(
+            goal_pos[self._TARGET_AXIS] - button_start[self._TARGET_AXIS]
+        )
         reset_state = dict(reset_state)
         reset_state["obj_to_target_init"] = obj_to_target_init
         return model, data, reset_state

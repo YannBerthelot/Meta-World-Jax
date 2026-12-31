@@ -15,7 +15,6 @@ from mujoco import mjx
 from metaworld_mjx import mjx_env
 from metaworld_mjx.utils import reward as reward_utils
 
-
 MOCAP_QUAT = jnp.array([1.0, 0.0, 1.0, 0.0])
 HAND_SPACE_LOW = jnp.array([-0.525, 0.348, -0.0525])
 HAND_SPACE_HIGH = jnp.array([0.525, 1.025, 0.7])
@@ -38,24 +37,77 @@ class SawyerXYZConfig:
     hand_reset_steps: int = 50
     solver_iterations: int = 6
     ls_iterations: int = 6
-    zero_geom_margins: bool = True
+    zero_geom_margins: bool = False
+    # MuJoCo Warp's deterministic mode (DeterminismType.ALL): contacts sorted,
+    # constraint rows in canonical order, reductions without float atomics, so
+    # that a run on a GPU repeats bit for bit. About 1.5x the step time on an
+    # L40S in a pilot (push-v3, 16 and 1,024 worlds). Off by default: GPU runs
+    # then differ from run to run (docs/differences.md). Warp only.
+    deterministic: bool = False
+
+
+def _deterministic(model: mjx.Model) -> mjx.Model:
+    """``model`` with MuJoCo Warp's every determinism feature on."""
+    from mujoco.mjx.third_party.mujoco_warp._src.types import DeterminismType
+
+    if not hasattr(model.opt._impl, "deterministic"):
+        raise ValueError("deterministic=True needs impl='warp' (MuJoCo Warp 4.1).")
+    impl = model.opt._impl.replace(deterministic=int(DeterminismType.ALL))
+    return model.replace(opt=model.opt.replace(_impl=impl))
+
+
+def _quiet_solver_iterations(model: mjx.Model) -> mjx.Model:
+    """``model`` without MuJoCo Warp's print when the solver stops at its
+    iteration limit. The port runs 6 iterations on purpose
+    (SawyerXYZConfig.solver_iterations), so Warp 4.1 would print it on most
+    steps; its other overflow warnings (contacts, constraints, CCD) stay on."""
+    from mujoco.mjx.third_party.mujoco_warp._src.types import OverflowType
+
+    if not hasattr(model.opt._impl, "warn_overflow"):  # not MuJoCo Warp
+        return model
+    warn = model.opt._impl.warn_overflow & ~int(OverflowType.ITERATIONS)
+    impl = model.opt._impl.replace(warn_overflow=warn)
+    return model.replace(opt=model.opt.replace(_impl=impl))
 
 
 class SawyerXYZEnv(abc.ABC):
     """JAX-compatible base class for Sawyer XYZ MetaWorld environments."""
 
+    #: (body, geom) pairs whose contacts the port excludes (docs/differences.md).
+    EXCLUDED_PAIRS: tuple[tuple[str, str], ...] = ()
+
     def __init__(self, config: SawyerXYZConfig | None = None):
         self.config = config or SawyerXYZConfig()
+        if self.config.impl == "warp":
+            # C MuJoCo's contacts for a box on a cylinder and similar pairs,
+            # and for shallow overlaps, and C 3.10's box-box contacts
+            # (docs/differences.md); applied before Warp builds a kernel.
+            from metaworld_mjx.warp_patches import apply_warp_patches
+
+            apply_warp_patches()
         self._mj_model = mjx_env.load_mj_model(
             str(self.xml_path),
             timestep=self.config.sim_dt,
             solver_iterations=self.config.solver_iterations,
             ls_iterations=self.config.ls_iterations,
             zero_geom_margins=self.config.zero_geom_margins,
+            excluded_pairs=self.EXCLUDED_PAIRS,
         )
         self._reset_mocap_welds(self._mj_model)
         self._mjx_model = mjx.put_model(self._mj_model, impl=self.config.impl)
+        self._mjx_model = _quiet_solver_iterations(self._mjx_model)
+        if self.config.deterministic:
+            self._mjx_model = _deterministic(self._mjx_model)
         self._static_geoms = mjx_env.StaticGeoms(self._mj_model)
+        # C MuJoCo places a site compiled at its body's frame (or inertial
+        # frame) at that frame, whatever site_pos says (site_sameframe);
+        # MuJoCo Warp always adds site_pos. Meta-World's reset writes world
+        # coordinates into two such sites (basketball's and sweep's goals),
+        # which C therefore ignores: the port's reset keeps their offsets.
+        frames = mujoco.mjtSameFrame
+        same = (frames.mjSAMEFRAME_BODY, frames.mjSAMEFRAME_INERTIA)
+        sameframe = np.isin(self._mj_model.site_sameframe, same)
+        self._sameframe_sites = np.flatnonzero(sameframe)
         self._post_init_ids()
         self._init_qpos = jnp.array(self._mj_model.qpos0)
         self._init_qvel = jnp.zeros(self._mj_model.nv)
@@ -73,6 +125,8 @@ class SawyerXYZEnv(abc.ABC):
         self._leftclaw_body_id = mjx_env.body_id(m, "leftclaw")
         self._rightpad_body_id = mjx_env.body_id(m, "rightpad")
         self._leftpad_body_id = mjx_env.body_id(m, "leftpad")
+        self._leftpad_geom_id = mjx_env.geom_id(m, "leftpad_geom")
+        self._rightpad_geom_id = mjx_env.geom_id(m, "rightpad_geom")
         self._right_ee_site_id = mjx_env.site_id(m, "rightEndEffector")
         self._left_ee_site_id = mjx_env.site_id(m, "leftEndEffector")
         self._obj_qposadr = int(m.jnt_qposadr[-1])
@@ -83,7 +137,7 @@ class SawyerXYZEnv(abc.ABC):
         if model.nmocap > 0 and model.eq_data is not None:
             for i in range(model.eq_data.shape[0]):
                 if model.eq_type[i] == mujoco.mjtEq.mjEQ_WELD:
-                    model.eq_data[i] = np.array(
+                    model.eq_data[i, :11] = np.array(
                         [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 5.0]
                     )
 
@@ -181,6 +235,13 @@ class SawyerXYZEnv(abc.ABC):
         dist = jnp.linalg.norm(claw_pos[0] - claw_pos[1])
         return jnp.clip(dist / 0.1, 0.0, 1.0)
 
+    def _touching_object(self, data: mjx.Data, object_geom_id: int) -> jax.Array:
+        """Meta-World's ``touching_object``: both pads push on the geom (each
+        pad's contacts with it carry a positive force)."""
+        left = mjx_env.contact_force(data, self._leftpad_geom_id, object_geom_id)
+        right = mjx_env.contact_force(data, self._rightpad_geom_id, object_geom_id)
+        return (left > 0) & (right > 0)
+
     def _hand_pos(self, data: mjx.Data) -> jax.Array:
         return data.xpos[self._hand_body_id]
 
@@ -225,7 +286,9 @@ class SawyerXYZEnv(abc.ABC):
         g = jnp.clip(action[-1], -1.0, 1.0)
         return jnp.array([g, -g])
 
-    def _settle_hand(self, model: mjx.Model, data: mjx.Data) -> tuple[mjx.Data, jax.Array]:
+    def _settle_hand(
+        self, model: mjx.Model, data: mjx.Data
+    ) -> tuple[mjx.Data, jax.Array]:
         hand_pos = self.hand_init_pos()
         ctrl = jnp.array([-1.0, 1.0])
 
@@ -277,10 +340,6 @@ class SawyerXYZEnv(abc.ABC):
         del model, data
         return reset_state["goal_pos"]
 
-    def _uses_metaworld_double_reset(self) -> bool:
-        """MetaWorld ``reset()`` calls ``reset_model``, ``mj_resetData``, ``reset_model``."""
-        return False
-
     def reset(
         self,
         rng: jax.Array,
@@ -302,23 +361,31 @@ class SawyerXYZEnv(abc.ABC):
             naconmax=self.config.naconmax,
             njmax=self.config.njmax,
         )
-        model = self._mjx_model
-        if self._uses_metaworld_double_reset():
-            data, _ = self._settle_hand(model, data)
-            model, data = self.apply_reset_state(model, data, reset_state)
-            data = self._static_geoms.refresh(model, data)
-            data = data.replace(qpos=self._init_qpos, qvel=self._init_qvel)
-            data, init_tcp = self._settle_hand(model, data)
-        else:
-            data, init_tcp = self._settle_hand(model, data)
+        # Meta-World's reset runs reset_model, mj_resetData, reset_model
+        # (sawyer_xyz_env.py:677, gymnasium's mujoco_env.py:180-182): the
+        # second call settles the hand with the bodies the first call moved,
+        # from mj_resetData's data (qpos0, zero velocities, controls, warm
+        # start and time, the mocap at the model's pose: ``data`` as made).
+        # Of the first call only the model edits remain: in C MuJoCo,
+        # Meta-World's resets are bitwise the same with its hand settle
+        # replaced by an mj_forward (50 tasks, 64 reset vectors each), so the
+        # first call runs that way here and only its model is kept.
+        first = mjx.forward(self._mjx_model, data)
+        _, first, first_state = self.prepare_reset_state(
+            self._mjx_model, first, reset_state
+        )
+        model, _ = self.apply_reset_state(self._mjx_model, first, first_state)
+        data = self._static_geoms.refresh(model, data)
+        data, init_tcp = self._settle_hand(model, data)
         init_left_pad = data.xpos[self._leftpad_body_id]
         init_right_pad = data.xpos[self._rightpad_body_id]
-        model, data, reset_state = self.prepare_reset_state(
-            model, data, reset_state
-        )
+        model, data, reset_state = self.prepare_reset_state(model, data, reset_state)
         model, data = self.apply_reset_state(model, data, reset_state)
         data = self._static_geoms.refresh(model, data)
         model, data, reset_state = self.finalize_reset(model, data, reset_state)
+        sites = self._sameframe_sites
+        compiled = self._mjx_model.site_pos[sites]
+        model = model.replace(site_pos=model.site_pos.at[sites].set(compiled))
         data = self._static_geoms.refresh(model, data)
         if not reset_state.get("skip_final_forward", False):
             data = mjx.forward(model, data)
@@ -342,7 +409,8 @@ class SawyerXYZEnv(abc.ABC):
             {
                 k: v
                 for k, v in reset_state.items()
-                if k not in ("obj_init_pos", "goal_pos", "rand_vec", "skip_final_forward")
+                if k
+                not in ("obj_init_pos", "goal_pos", "rand_vec", "skip_final_forward")
             }
         )
         metrics = {
@@ -376,7 +444,9 @@ class SawyerXYZEnv(abc.ABC):
         if self.config.partially_observable:
             goal_low = goal_high = jnp.zeros(3)
         else:
-            goal_low, goal_high = (jnp.asarray(b, dtype=obs.dtype) for b in self.goal_space_bounds())
+            goal_low, goal_high = (
+                jnp.asarray(b, dtype=obs.dtype) for b in self.goal_space_bounds()
+            )
         obs = jnp.clip(
             obs,
             jnp.concatenate(
@@ -483,7 +553,9 @@ class SawyerXYZEnv(abc.ABC):
             sigmoid="long_tail",
         )
 
-        gripper_closed = jnp.clip(action[-1], 0.0, desired_gripper_effort) / desired_gripper_effort
+        gripper_closed = (
+            jnp.clip(action[-1], 0.0, desired_gripper_effort) / desired_gripper_effort
+        )
         caging = reward_utils.hamacher_product(caging_y, caging_xz)
         gripping = jnp.where(caging > 0.97, gripper_closed, 0.0)
         caging_and_gripping = reward_utils.hamacher_product(caging, gripping)

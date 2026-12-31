@@ -12,7 +12,7 @@ from metaworld_mjx import mjx_env
 from metaworld_mjx.asset_paths import sawyer_xml_path
 from metaworld_mjx.envs._helpers import (
     as_f32,
-    calibrate_hand_settle_geom_z_offset,
+    calibrate_hand_settle_offset,
     geom_quat_xyzw,
     set_free_joint_xyz,
 )
@@ -30,16 +30,17 @@ class SawyerPushWallEnvV3(_PushXYResetMixin, SawyerXYZEnv):
         super().__init__(config)
         self._obj_geom_id = mjx_env.geom_id(self._mj_model, "objGeom")
         self._goal_site_id = mjx_env.site_id(self._mj_model, "goal")
-        self._geom_z_offset = calibrate_hand_settle_geom_z_offset(
+        self._geom_z_offset = calibrate_hand_settle_offset(
             self._mj_model,
             self._mjx_model,
             self._init_qpos,
             self._init_qvel,
             self.hand_init_pos(),
-            self._obj_geom_id,
+            lambda data: data.geom_xpos[self._obj_geom_id, 2],
             hand_reset_steps=self.config.hand_reset_steps,
             frame_skip=self.config.frame_skip,
             settle_hand=self._settle_hand,
+            xml_path=self.xml_path,
         )
 
     @property
@@ -60,7 +61,9 @@ class SawyerPushWallEnvV3(_PushXYResetMixin, SawyerXYZEnv):
         obj_high = as_f32([0.05, 0.65, 0.015])
         goal_low = as_f32([-0.05, 0.85, 0.01])
         goal_high = as_f32([0.05, 0.9, 0.02])
-        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate([obj_high, goal_high])
+        return jnp.concatenate([obj_low, goal_low]), jnp.concatenate(
+            [obj_high, goal_high]
+        )
 
     def _obj_reset_z(self, data: mjx.Data) -> jax.Array:
         return data.geom_xpos[self._obj_geom_id, 2]

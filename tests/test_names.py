@@ -35,7 +35,9 @@ def test_names_exist(path):
     missing = [
         (kind, wanted)
         for kind, obj in KINDS.items()
-        for wanted in re.findall(kind + r'_id\((?:self\._mj_model|m), "([^"]+)"\)', source)
+        for wanted in re.findall(
+            kind + r'_id\((?:self\._mj_model|m), "([^"]+)"\)', source
+        )
         if mujoco.mj_name2id(model, obj, wanted) < 0
     ]
     assert missing == []
